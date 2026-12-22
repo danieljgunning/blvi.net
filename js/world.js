@@ -454,7 +454,7 @@ addEventListener('player:track', () => { if (zNow > SKYZ + 6) bring(panes[Player
 // ── frame ──
 let zNow = along(scrollY), last = 0, skyAge = 9, slow = 0, frames = 0, heard = 0, lastBeat = 0, ink = -1;
 const tmp = new THREE.Vector3(), q = new THREE.Quaternion(), mtx = new THREE.Matrix4(), col = new THREE.Color(), scl = new THREE.Vector3();
-const root = document.documentElement;
+const root = document.documentElement, book = document.getElementById('guestbook'); let cut = 0;
 
 function hour(z) {
   let i = 1; while (i < HOURS.length - 1 && z < HOURS[i].z) i++;
@@ -592,6 +592,7 @@ function frame(ms) {
   if (k !== ink) { ink = k; root.style.setProperty('--day', k); root.classList.toggle('day', k > 0.5); Player.draw(); }
 
   renderer.setClearColor(col.copy(U.uH.value).multiplyScalar(0.9), 1);
+  if (zNow < VIDEON) { const c = Math.round(scrollY + innerHeight - 64 - book.offsetTop); if (c !== cut) root.style.setProperty('--cut', (cut = c) + 'px'); }
   root.classList.toggle('past', scrollY > rest + innerHeight * 0.3);
   skyAge += f;
   if (skyAge >= 2) { skyAge = 0; renderer.setRenderTarget(skyRT); renderer.render(skyScene, skyCam); renderer.setRenderTarget(null); }
@@ -606,7 +607,7 @@ requestAnimationFrame(frame);
 
 window.World = {
   ripple,
-  goto(id) { const at = { music: SONG0 + (tall ? 10 : 5), photos: PHOTO0 + 10.5, videos: VIDEO0 + 12.5 }[id]; scrollTo({ top: at !== undefined ? scrollFor(at) : stops.at(-1)[0], behavior: REDUCED ? 'auto' : 'smooth' }); },
+  goto(id) { const at = { music: SONG0 + (tall ? 10 : 7.5), photos: PHOTO0 + 10.5, videos: VIDEO0 + 12.5 }[id]; scrollTo({ top: at !== undefined ? scrollFor(at) : stops.at(-1)[0], behavior: REDUCED ? 'auto' : 'smooth' }); },
   act: (kind, i) => act(panes.find(p => p.kind === kind && p.i === i)),
   get z() { return zNow; },
 };

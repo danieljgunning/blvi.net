@@ -60,6 +60,7 @@ nav a.here { text-decoration: underline; text-decoration-thickness: 1px; text-un
 .guestbook-message { position: relative; }
 .guestbook-message-name { font: 300 1.5rem/1.2 'Grenze Gotisch', serif; }
 .guestbook-message-text { overflow-wrap: anywhere; }
+@media (min-width: 621px) { .guestbook-message[style] > :is(.guestbook-message-name, .guestbook-message-text) { padding-right: min(var(--ink) + 1.2rem, 60%); } }
 .day .gb-reply img { filter: brightness(0); }       /* replies are inked in white */
 #guestbook .icons { margin-top: 2.4rem; }
 
@@ -170,7 +171,8 @@ nav a.here { text-decoration: underline; text-decoration-thickness: 1px; text-un
 #hud .pause, #hud.playing .go { display: none; } #hud.playing .pause { display: block; }
 #hud-title { font: 300 1.45rem/1 'Grenze Gotisch', serif; white-space: nowrap; max-width: 15rem; overflow: hidden; text-overflow: ellipsis; padding-block: .3rem; }
 #hud-wave { width: clamp(110px, 17vw, 240px); height: 26px; cursor: pointer; touch-action: none; }
-.has-hud #guestbook { padding-bottom: 5.8rem; }
+/* the page dissolves just above the player instead of running under it */
+.has-hud #guestbook { padding-bottom: 5.8rem; mask-image: linear-gradient(#000 calc(var(--cut, 200vh) - 3.5rem), transparent var(--cut, 200vh)); }
 #top .icons { transition: opacity .5s; } .has-hud #top .icons { opacity: 0; visibility: hidden; }
 
 /* videos, up close */
