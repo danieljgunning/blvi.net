@@ -11,29 +11,24 @@
   <meta name="theme-color" content="#1d1f52">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@300&family=Hanken+Grotesk:wght@400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=8">
+  <link href="https://fonts.googleapis.com/css2?family=Almendra&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css?v=10">
   <script>history.scrollRestoration = 'manual';</script>
 </head>
 <body>
   <canvas id="world" aria-hidden="true"></canvas>
 
-  <nav aria-label="sections">
-    <a href="#music">music</a>
-    <a href="#photos">photos</a>
-    <a href="#videos">videos</a>
-    <a href="#guestbook">guestbook</a>
-  </nav>
+  <nav id="links" aria-label="blvi elsewhere"></nav>
 
   <main id="page">
     <section id="top">
       <h1 class="sr">blvi</h1>
-      <div class="icons" data-icons></div>
     </section>
-    <section id="music"><h2 class="sr">music</h2><div class="sr" id="list-songs"></div></section>
+    <section id="spotify"><h2 class="sr">spotify</h2><div class="sr" id="list-spotify"></div></section>
+    <section id="soundcloud"><h2 class="sr">soundcloud</h2><div class="sr" id="list-soundcloud"></div></section>
     <section id="sky" aria-hidden="true"></section>
-    <section id="photos"><h2 class="sr">photos</h2><div class="sr" id="list-photos"></div></section>
-    <section id="videos"><h2 class="sr">videos</h2><div class="sr" id="list-videos"></div></section>
+    <section id="instagram"><h2 class="sr">instagram</h2><div class="sr" id="list-photos"></div></section>
+    <section id="youtube"><h2 class="sr">youtube</h2><div class="sr" id="list-videos"></div></section>
     <section id="guestbook">
       <h2 class="sr">guestbook</h2>
       <div class="panel">
@@ -45,7 +40,6 @@
         </form>
         <div class="guestbook-messages" id="gb-messages"></div>
       </div>
-      <div class="icons" data-icons></div>
     </section>
   </main>
 
@@ -61,12 +55,12 @@
   <div class="off" aria-hidden="true"><div id="sp"></div></div>
 
   <script src="https://w.soundcloud.com/player/api.js" defer></script>
-  <script src="js/content.js?v=8" defer></script>
-  <script src="js/waves.js?v=8" defer></script>
-  <script src="js/player.js?v=8" defer></script>
-  <script src="js/page.js?v=8" defer></script>
-  <script src="js/guestbook.js?v=8" defer></script>
+  <script src="js/content.js?v=10" defer></script>
+  <script src="js/waves.js?v=10" defer></script>
+  <script src="js/player.js?v=10" defer></script>
+  <script src="js/page.js?v=10" defer></script>
+  <script src="js/guestbook.js?v=10" defer></script>
   <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
-  <script type="module" src="js/world.js?v=8"></script>
+  <script type="module" src="js/world.js?v=10"></script>
 </body>
 </html>

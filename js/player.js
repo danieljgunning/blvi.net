@@ -8,7 +8,8 @@
   SONGS.forEach(s => {
     const w = s.slug && WAVES[s.slug];
     s.sc = s.slug && `https://soundcloud.com/blvi/${s.slug}`;
-    s.href = s.sc || `https://open.spotify.com/track/${s.sp}`;
+    s.on = s.sp ? 'spotify' : 'soundcloud';
+    s.href = s.sp ? `https://open.spotify.com/track/${s.sp}` : s.sc;
     if (!w) return;
     s.art ||= w.art; s.ms = w.ms;
     // stretched so each song uses its whole range: its quiet tenth is 0
@@ -105,7 +106,8 @@
     if (cur >= 0 && !viaSc() && s.slug && spCtl) spCtl.pause();
     if (playing) { playing = false; hud.classList.remove('playing'); }
     cur = i; dur = s.ms || 0; mark(0);
-    $('hud-title').textContent = s.title; $('hud-title').href = s.href;
+    $('hud-title').innerHTML = coin(s.on); $('hud-title').append(Object.assign(document.createElement('span'), { textContent: s.title }));
+    $('hud-title').href = s.href;
     hud.classList.add('out'); document.documentElement.classList.add('has-hud');
     draw(); emit('player:track');
     if (s.slug) { if (scReady) scLoad(i); else scWant = i; } else spLoad(i);

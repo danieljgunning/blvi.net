@@ -3,6 +3,7 @@
 // somewhere along the way.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -18,10 +19,13 @@ const rand = i => { const x = Math.sin(i * 127.1 + 11.7) * 43758.5453; return x 
 
 // ── where things stand, by distance travelled (z runs negative) ──
 const GAP = 2.7;
-const SONG0 = -25, SONGN = SONG0 - SONGS.length * GAP;
+const ONSP = SONGS.filter(s => s.sp).length;           // how many stand under spotify
+// each platform's stretch opens with its mark (`gate`), then its things
+const SPG = -27, SP0 = SPG - 8;
+const SCG = SP0 - ONSP * GAP - 9, SC0 = SCG - 8, SONGN = SC0 - (SONGS.length - ONSP) * GAP;
 const SKYZ = SONGN - 16;                               // open water, the constellation
-const PHOTO0 = SKYZ - 26, PHOTON = PHOTO0 - PHOTOS.length * 7.5;
-const VIDEO0 = PHOTON - 8, VIDEON = VIDEO0 - VIDEOS.length * 9;
+const IGG = SKYZ - 26, PHOTO0 = IGG - 9, PHOTON = PHOTO0 - PHOTOS.length * 7.5;
+const YTG = PHOTON - 7, VIDEO0 = YTG - 10, VIDEON = VIDEO0 - VIDEOS.length * 9;
 const END = VIDEON - 26;                               // where you come to rest
 const pathX = z => Math.sin(z * 0.045) * 1.9 * clamp(-z / 20) * clamp((z - END) / 24);
 
@@ -59,7 +63,7 @@ cam.layers.enable(1);                                  // things the water doesn
 
 // ── sky strip ──
 const U = {                                            // shared by every shader
-  uTime: { value: 0 }, uLevel: { value: 0 }, uStars: { value: 0 },
+  uTime: { value: 0 }, uLevel: { value: 0 }, uTint: { value: new THREE.Color('#ffd18c') }, uStars: { value: 0 },
   uH: { value: new THREE.Color() }, uL: { value: new THREE.Color() }, uM: { value: new THREE.Color() },
   uZ: { value: new THREE.Color() }, uCL: { value: new THREE.Color() }, uCS: { value: new THREE.Color() },
   uSun: { value: new THREE.Vector3(0, 0, -1) }, uSunAmt: { value: 1 },
@@ -248,9 +252,9 @@ const loader = new THREE.TextureLoader().setCrossOrigin('anonymous');
 const sideMat = new THREE.MeshBasicMaterial({ color: 0x0a0b14 });
 const panes = [], hits = [];
 const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+const mark = name => PLATFORMS.find(p => p.name === name);
 function label(text) {
-  const c = document.createElement('canvas'), x = c.getContext('2d'), size = 92;
-  const font = `300 ${size}px "Grenze Gotisch", serif`;
+  const c = document.createElement('canvas'), x = c.getContext('2d'), font = '400 100px "Almendra", serif';
   x.font = font; c.width = Math.ceil(x.measureText(text).width) + 40; c.height = 132;
   x.font = font; x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(text, 20, 66);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso;
@@ -258,12 +262,27 @@ function label(text) {
   m.renderOrder = 3;
   return m;
 }
+// a small platform mark for the corner of a cover
+const badges = {};
+function badge(on, size) {
+  if (!badges[on]) {
+    const m = mark(on), c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 192; x.scale(8, 8);
+    const f = x.createLinearGradient(3, 21, 21, 3); m.color.forEach((h, i) => f.addColorStop(i / (m.color.length - 1 || 1), h));
+    x.fillStyle = f; x.beginPath(); x.arc(12, 12, 11.8, 0, 7); x.fill();
+    x.translate(12 - 12 * m.size, 12 - 12 * m.size); x.scale(m.size, m.size); x.fillStyle = '#fff'; x.fill(new Path2D(m.glyph));
+    badges[on] = new THREE.CanvasTexture(c); badges[on].colorSpace = THREE.SRGBColorSpace; badges[on].anisotropy = aniso;
+  }
+  const b = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: badges[on], transparent: true, depthWrite: false }));
+  b.renderOrder = 2; return b;
+}
 function pane(o) {
   const g = new THREE.Group();
   const face = new THREE.MeshBasicMaterial({ color: 0x15161f });
   const box = new THREE.Mesh(new THREE.BoxGeometry(o.w, o.h, 0.06), [sideMat, sideMat, sideMat, sideMat, face, sideMat]);
-  g.add(box);
-  const p = { ...o, g, box, face, glow: 0, hover: 0, foc: 0, ph: rand(o.seed) * 6.28, img: null, shade: 1 };
+  const size = o.kind === 'song' ? 0.2 : 0.28, tag = badge(o.on, size);
+  tag.position.set(o.w / 2 - size * 0.85, -o.h / 2 + size * 0.85, 0.036);
+  g.add(box, tag);
+  const p = { tag, ...o, g, box, face, glow: 0, hover: 0, foc: 0, ph: rand(o.seed) * 6.28, img: null, shade: 1 };
   box.userData.pane = p; hits.push(box); panes.push(p); scene.add(g);
   return p;
 }
@@ -277,22 +296,62 @@ function wantImage(p) {
     p.face.map = t; p.face.needsUpdate = true; p.img = t; p.shown = U.uTime.value;
   }, undefined, () => { p.img = 'failed'; });
 }
-SONGS.forEach((s, i) => pane({ kind: 'song', i, seed: i, title: s.title, src: s.art, w: 1.7, h: 1.7, side: i % 2 ? 1 : -1, z: SONG0 - i * GAP, off: 2.55 + rand(i + 50) * 1.0, y: 1.5 + rand(i + 90) * 0.28, turn: 0.5 }));
-PHOTOS.forEach((s, i) => pane({ kind: 'photo', i, seed: i + 200, title: s.title, src: `Instagram/${s.code}.jpg`, h: s.ratio === 1 ? 2.9 : 3.7, w: s.ratio === 1 ? 2.9 : 3.7 * s.ratio, side: i % 2 ? 1 : -1, z: PHOTO0 - i * 7.5, off: 3.0, y: s.ratio === 1 ? 2.2 : 2.6, turn: 0.42 }));
-VIDEOS.forEach((s, i) => pane({ kind: 'video', i, seed: i + 300, title: s.title, src: `https://i.ytimg.com/vi/${s.id}/${s.art || 'maxresdefault'}.jpg`, crop: true, w: 4, h: 3, side: i % 2 ? 1 : -1, z: VIDEO0 - i * 9, off: 3.3, y: 2.3, turn: 0.38 }));
-document.fonts.load('300 92px "Grenze Gotisch"').catch(() => {}).then(() => panes.forEach(p => {
-  p.label = label(p.title);
-  const s = p.kind === 'song' ? 0.3 : 0.42; p.label.scale.setScalar(s);
-  p.label.position.set(-p.w / 2 + p.label.geometry.parameters.width * s / 2 - 20 / 132 * s, -p.h / 2 - s * 0.62, 0.04);
-  p.g.add(p.label);
-}));
+// `gate` is where its stretch opens and `k` its place within it: things come up
+// out of the water one after another once you reach the gate
+SONGS.forEach((s, i) => pane({ kind: 'song', on: s.on, gate: s.sp ? SPG : SCG, k: s.sp ? i : i - ONSP, i, seed: i, title: s.title, src: s.art, w: 1.7, h: 1.7, side: i % 2 ? 1 : -1, z: s.sp ? SP0 - i * GAP : SC0 - (i - ONSP) * GAP, off: 2.55 + rand(i + 50) * 1.0, y: 1.5 + rand(i + 90) * 0.28, turn: 0.5 }));
+PHOTOS.forEach((s, i) => pane({ kind: 'photo', on: 'instagram', gate: IGG, k: i, i, seed: i + 200, title: s.title, src: `Instagram/${s.code}.jpg`, h: s.ratio === 1 ? 2.9 : 3.7, w: s.ratio === 1 ? 2.9 : 3.7 * s.ratio, side: i % 2 ? 1 : -1, z: PHOTO0 - i * 7.5, off: 3.0, y: s.ratio === 1 ? 2.2 : 2.6, turn: 0.42 }));
+VIDEOS.forEach((s, i) => pane({ kind: 'video', on: 'youtube', gate: YTG, k: i, i, seed: i + 300, title: s.title, src: `https://i.ytimg.com/vi/${s.id}/${s.art || 'maxresdefault'}.jpg`, crop: true, w: 4, h: 3, side: i % 2 ? 1 : -1, z: VIDEO0 - i * 9, off: 3.3, y: 2.3, turn: 0.38 }));
+
+// ── the marks: each platform's button, standing where its stretch begins ──
+const ringGeo = new THREE.TorusGeometry(1.5, 0.075, 24, 128), discGeo = new THREE.CylinderGeometry(1.5, 1.5, 0.22, 128).rotateX(Math.PI / 2);
+const gates = [['spotify', SPG], ['soundcloud', SCG], ['instagram', IGG], ['youtube', YTG]].map(([on, z], i) => {
+  const m = mark(on), g = new THREE.Group(), body = new THREE.Group();
+  const face = new THREE.ShaderMaterial({
+    uniforms: { ...U, uC: { value: Array.from({ length: 4 }, (_, k) => new THREE.Color(m.color[Math.min(k, m.color.length - 1)])) } },
+    vertexShader: `varying vec2 vP; varying vec3 vN, vW; void main(){ vP = position.xy / 1.5; vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vN = mat3(modelMatrix) * normal; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: /* glsl */`
+      varying vec2 vP; varying vec3 vN, vW; ${SKYREAD} uniform vec3 uC[4];
+      void main(){
+        float t = clamp((vP.x + vP.y) * .36 + .5, 0., 1.) * 3.;
+        vec3 c = mix(mix(uC[0], uC[1], clamp(t, 0., 1.)), mix(uC[2], uC[3], clamp(t - 2., 0., 1.)), clamp(t - 1., 0., 1.));
+        vec3 v = normalize(vW - cameraPosition), n = normalize(vN); if (dot(n, v) > 0.) n = -n;
+        vec3 r = reflect(v, n); r.z = -abs(r.z) - .15;
+        c *= .92 + .1 * vP.y;
+        c += skyAt(normalize(vec3(r.x, abs(r.y) + .1, r.z))).rgb * (.4 * pow(1. - max(dot(-v, n), 0.), 3.));
+        gl_FragColor = vec4(c, 1.);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const disc = new THREE.Mesh(discGeo, face);
+  const svg = new SVGLoader().parse(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${m.glyph}"/></svg>`);
+  const geo = new THREE.ExtrudeGeometry(svg.paths.flatMap(q => SVGLoader.createShapes(q)), { depth: 1.1, bevelEnabled: false, curveSegments: 20 });
+  geo.translate(-12, -12, 0); const k = 3 * m.size / 24; geo.scale(k, -k, k);
+  const glyph = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xe2e2e6, side: THREE.DoubleSide })); glyph.position.z = 0.09;
+  body.add(disc, glyph, new THREE.Mesh(ringGeo, chrome)); g.add(body); g.visible = false; scene.add(g);
+  const o = { kind: 'gate', on, href: m.href, tint: new THREE.Color(m.color.at(m.color.length > 1 ? 2 : 0)), g, body, z, i, hover: 0 };
+  disc.userData.pane = o; hits.push(disc);
+  return o;
+});
+let here = null;                                       // the stretch you're in
+
+document.fonts.load('400 100px "Almendra"').catch(() => {}).then(() => {
+  const put = (o, w, h, s, text) => {
+    o.label = label(text);
+    s = Math.min(s, w * 1.1 / o.label.geometry.parameters.width);     // long titles stay near their cover's width
+    o.label.scale.setScalar(s);
+    o.label.position.set(0, -h / 2 - s * 0.7, 0.04);
+    o.g.add(o.label);
+  };
+  panes.forEach(p => { if (p.kind !== 'photo') put(p, p.w, p.h, p.kind === 'song' ? 0.235 : 0.3, p.title); });
+  gates.forEach(o => put(o, 3, 3, 0.86, o.on));
+});
 
 // ── the waveform, standing on the horizon like a town at night ──
 const BARS = TOUCH ? 90 : 150;
 const bars = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 0.1).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), BARS);
 bars.frustumCulled = false; bars.visible = false; scene.add(bars);
 bars.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(BARS * 3), 3);
-let barsOn = 0;
+let barsOn = 0; const barTint = new THREE.Color(), white = new THREE.Color(1, 1, 1);
 
 // ── birds, crossing the last of the light ──
 const birds = (() => {
@@ -340,8 +399,8 @@ const motes = (() => {
         vec4 v = viewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * v;
         vA = (.25 + .75 * pow(.5 + .5 * sin(uTime * (.5 + seed) + seed * 60.), 2.)) * (.25 + .75 * uStars) * smoothstep(48., 20., -v.z) * smoothstep(.6, 2.5, -v.z) * (1. + uLevel);
         gl_PointSize = min(uPx * (.07 + seed * .06) * (1. + uLevel * .5) / -v.z, 34.); }`,
-    fragmentShader: `varying float vA; void main(){ float r = length(gl_PointCoord - .5) * 2.; float a = exp(-r * r * 9.) * 1.6 + exp(-r * r * 2.6) * .18; a *= smoothstep(1., .7, r);
-        gl_FragColor = vec4(vec3(1., .82, .55) * a * vA, 1.); }`,
+    fragmentShader: `varying float vA; uniform vec3 uTint; void main(){ float r = length(gl_PointCoord - .5) * 2.; float a = exp(-r * r * 9.) * 1.6 + exp(-r * r * 2.6) * .18; a *= smoothstep(1., .7, r);
+        gl_FragColor = vec4(mix(uTint, vec3(1.), exp(-r * r * 16.) * .6) * a * vA, 1.); }`,
   }));
   m.frustumCulled = false; scene.add(m); return m;
 })();
@@ -403,8 +462,10 @@ function layout() {
   const top = id => document.getElementById(id).offsetTop, max = document.documentElement.scrollHeight - innerHeight;
   // you come to rest with the form just under the horizon; past that the page
   // simply scrolls on through the messages
-  rest = Math.min(max, scrollY + document.getElementById('gb-form').getBoundingClientRect().top - innerHeight * (tall ? 0.52 : 0.6));
-  stops = [[0, 0], [top('music'), SONG0 + 8], [top('sky'), SONGN + 5], [top('photos'), PHOTO0 + 9], [top('videos'), VIDEO0 + 10], [Math.min(top('guestbook'), rest - 10), END + 7], [rest, END]];
+  // (or higher, where a short window needs the room for the buttons)
+  const form = document.getElementById('gb-form').getBoundingClientRect();
+  rest = Math.min(max, scrollY + form.top - Math.min(innerHeight * (tall ? 0.52 : 0.6), innerHeight - form.height - 112));
+  stops = [[0, 0], [top('spotify'), SPG + 9], [top('soundcloud'), SCG + 10], [top('sky'), SONGN + 5], [top('instagram'), IGG + 11], [top('youtube'), YTG + 11], [Math.min(top('guestbook'), rest - 10), END + 7], [rest, END]];
 }
 const along = y => { for (let i = 1; i < stops.length; i++) if (y <= stops[i][0]) { const [a, za] = stops[i - 1], [b, zb] = stops[i]; return lerp(za, zb, clamp((y - a) / (b - a || 1))); } return END; };
 const scrollFor = z => { for (let i = 1; i < stops.length; i++) if (z >= stops[i][1]) { const [a, za] = stops[i - 1], [b, zb] = stops[i]; return lerp(a, b, (z - za) / (zb - za)); } return stops.at(-1)[0]; };
@@ -435,17 +496,18 @@ document.addEventListener('click', e => {
 });
 function act(p) {
   if (p.kind === 'song') { if (Player.current === p.i) { if (focus !== p) bring(p); else Player.toggle(); } else Player.load(p.i); }
+  else if (p.kind === 'gate') open(p.href, '_blank', 'noopener');
   else if (p.kind === 'photo') open(`https://www.instagram.com/${PHOTOS[p.i].kind}/${PHOTOS[p.i].code}/`, '_blank', 'noopener');
   else dispatchEvent(new CustomEvent('theatre', { detail: p.i }));
 }
 
 // the song that's playing sails over to you, and goes back when you move on
-let focus = null, stage = 0; const fPos = new THREE.Vector3(); let fZ = 0;
+let focus = null, stage = 0, aside = 0; const fPos = new THREE.Vector3(); let fZ = 0;
 function bring(p) {
   if (focus) ripple(focus.g.position.x, focus.g.position.z, 0.9);
   focus = p; fZ = zNow; wantImage(p);
   const d = tall ? 5.4 : 5.6;
-  fPos.set(cam.position.x + (pathX(zNow - d) - pathX(zNow)) * 0.6 - (tall ? 0 : 1.3), tall ? 2.55 : 1.66, zNow - d);
+  fPos.set(cam.position.x + (pathX(zNow - d) - pathX(zNow)) * 0.6 - (tall ? 0 : 1.3), tall ? 3.2 : 1.66, zNow - d);
   ripple(p.g.position.x, p.g.position.z, 1.2);
   setTimeout(() => ripple(fPos.x, fPos.z, 1.6), 900);
 }
@@ -453,6 +515,7 @@ addEventListener('player:track', () => { if (zNow > SKYZ + 6) bring(panes[Player
 
 // ── frame ──
 let zNow = along(scrollY), last = 0, skyAge = 9, slow = 0, frames = 0, heard = 0, lastBeat = 0, ink = -1;
+const warm = new THREE.Color('#ffd18c');
 const tmp = new THREE.Vector3(), q = new THREE.Quaternion(), mtx = new THREE.Matrix4(), col = new THREE.Color(), scl = new THREE.Vector3();
 const root = document.documentElement, book = document.getElementById('guestbook'); let cut = 0;
 
@@ -516,6 +579,25 @@ function frame(ms) {
     if (!again && up < 0.97 && up > 0.02 && t - lastDrop > 0.3) { lastDrop = t; ripple((Math.random() - 0.5) * 7, NAMEZ, 1 - up * 0.6); }
   }
 
+  // which platform's stretch this is; its colour gets into the lights
+  const now = zNow > SPG + 13 || zNow < VIDEON ? null : zNow > SCG + 13 ? 'spotify' : zNow > SONGN ? 'soundcloud' : zNow > IGG + 14 ? null : zNow > YTG + 13 ? 'instagram' : 'youtube';
+  if (now !== here) { here = now; document.querySelectorAll('#links a').forEach(a => a.classList.toggle('here', a.dataset.name === here)); }
+  U.uTint.value.lerp(here ? gates.find(o => o.on === here).tint : warm, ease(0.03));
+
+  // the marks: up out of the water with a turn, and back under as you reach
+  // them. they make way while a cover is up front
+  aside += ((focus ? 1 : 0) - aside) * ease(0.05);
+  for (const o of gates) {
+    const ahead = zNow - o.z, up = smooth(clamp((21 - ahead) / 7)) * smooth(clamp((ahead - 2) / 3)) * (1 - smooth(aside));
+    o.g.visible = up > 0; if (!o.g.visible) { o.wet = true; continue; }
+    if (o.wet && up > 0.2) { o.wet = false; ripple(pathX(o.z), o.z, 0.9); }
+    o.hover += ((o === over ? 1 : 0) - o.hover) * ease(0.14);
+    o.g.scale.setScalar((tall ? 0.28 : 0.3) * (1 + o.hover * 0.06));
+    o.g.position.set(pathX(o.z), lerp(-1.1, (tall ? 2.7 : 1.5) + Math.sin(t * 0.6 + o.i) * 0.03, up), o.z);
+    o.body.rotation.y = (1 - up) * -2.6 + Math.sin(t * 0.5 + o.i) * 0.2 + sx * 0.5;
+    if (o.label) o.label.material.opacity = clamp(up * 3 - 2) * 0.9;
+  }
+
   // panes
   if (focus && Math.abs(zNow - fZ) > 3.2) { ripple(fPos.x, fPos.z, 1); focus = null; }
   // while a song plays with you beside it, the others go under and leave the
@@ -523,9 +605,9 @@ function frame(ms) {
   stage += ((focus && Player.playing ? 1 : 0) - stage) * ease(0.022);
   for (const p of panes) {
     const ahead = zNow - p.z;
-    // each one comes up out of the water as you get near; the first few wait
-    // until you've left the name behind
-    const up = (p === focus ? 1 : 1 - (p.kind === 'song' ? smooth(clamp(stage * 1.7 - clamp(ahead / 45) * 0.7)) : 0)) * smooth(clamp(Math.min(((p.kind === 'song' ? 46 : 34) - ahead) / 9, p.kind === 'song' ? (-zNow - 1.5 - p.i * 0.7) / 7 : 9)));
+    // each one comes up out of the water as you get near, once its platform's
+    // mark has
+    const up = (p === focus ? 1 : 1 - (p.kind === 'song' ? smooth(clamp(stage * 1.7 - clamp(ahead / 45) * 0.7)) : 0)) * smooth(clamp(Math.min(((p.kind === 'song' ? 46 : 34) - ahead) / 9, (p.gate + 15 - zNow - p.k * 0.6) / 7)));
     const near = up > 0 && ahead > -5 || p === focus || p.foc > 0.001;
     p.g.visible = near; if (!near) { p.wet = up <= 0; continue; }
     if (p.wet && up > 0.25) { p.wet = false; if (ahead > 0 && ahead < 40) ripple(p.g.position.x, p.g.position.z, 1.1); }
@@ -544,7 +626,8 @@ function frame(ms) {
       p.shade += (quiet - p.shade) * ease(0.06);
       p.face.color.setScalar(seen * p.shade * (0.92 + p.hover * 0.22 + (on ? U.uLevel.value * 0.12 : 0)));
     }
-    if (p.label) p.label.material.opacity = clamp((30 - ahead) / 14) * clamp((ahead - 0.8) / 2 + p.foc * 2) * lerp(1, p.shade, 0.7);
+    p.tag.material.opacity = 0.62 * lerp(1, p.shade, 0.7);
+    if (p.label) p.label.material.opacity = Math.max(clamp((16 - ahead) / 5), p.foc) * clamp((ahead - 0.8) / 2 + p.foc * 2) * lerp(1, p.shade, 0.7);
   }
 
   // the waveform on the horizon
@@ -553,11 +636,12 @@ function frame(ms) {
   if (bars.visible) {
     const far = 150, wide = 2 * Math.tan(cam.fov * Math.PI / 360) * cam.aspect * far * 1.12, sp = wide / BARS;
     const cx = cam.position.x + (tmp.x - cam.position.x) / 9 * far;
+    barTint.set(mark(SONGS[Player.current].on).color[0]).lerp(white, 0.45);
     for (let i = 0; i < BARS; i++) {
       const off = i / (BARS - 1) - 0.5, v = Math.max(0, Player.at(off * 5200)), mid = Math.exp(-off * off * 18);
-      const hh = (0.35 + Math.pow(v, 1.35) * (tall ? 21 : 19) * (0.35 + 0.65 * mid)) * barsOn;
+      const hh = (0.35 + Math.pow(v, 1.35) * (tall ? 14 : 19) * (0.35 + 0.65 * mid)) * barsOn;
       mtx.compose(tmp.set(cx + off * wide, 0, zNow - far), q.identity(), scl.set(sp * 0.4, hh, 1)); bars.setMatrixAt(i, mtx);
-      col.copy(U.uH.value).lerp(col.clone().setRGB(1, 0.93, 0.82), 0.45 + 0.5 * mid).multiplyScalar((off < 0 ? 0.75 : 0.4) + 1.1 * Math.exp(-off * off * 700) + v * 0.4 * mid);
+      col.copy(U.uH.value).lerp(barTint, 0.75).multiplyScalar((off < 0 ? 0.75 : 0.4) + 1.1 * Math.exp(-off * off * 700) + v * 0.4 * mid);
       bars.setColorAt(i, col);
     }
     bars.instanceMatrix.needsUpdate = true; bars.instanceColor.needsUpdate = true; bars.material.opacity = barsOn;
@@ -592,8 +676,7 @@ function frame(ms) {
   if (k !== ink) { ink = k; root.style.setProperty('--day', k); root.classList.toggle('day', k > 0.5); Player.draw(); }
 
   renderer.setClearColor(col.copy(U.uH.value).multiplyScalar(0.9), 1);
-  if (zNow < VIDEON) { const c = Math.round(scrollY + innerHeight - 64 - book.offsetTop); if (c !== cut) root.style.setProperty('--cut', (cut = c) + 'px'); }
-  root.classList.toggle('past', scrollY > rest + innerHeight * 0.3);
+  if (zNow < VIDEON) { const c = Math.round(scrollY + innerHeight - (Player.current < 0 ? 62 : 108) - book.offsetTop); if (c !== cut) root.style.setProperty('--cut', (cut = c) + 'px'); }
   skyAge += f;
   if (skyAge >= 2) { skyAge = 0; renderer.setRenderTarget(skyRT); renderer.render(skyScene, skyCam); renderer.setRenderTarget(null); }
   if (composer) composer.render(dt); else renderer.render(scene, cam);
@@ -607,7 +690,12 @@ requestAnimationFrame(frame);
 
 window.World = {
   ripple,
-  goto(id) { const at = { music: SONG0 + (tall ? 10 : 7.5), photos: PHOTO0 + 10.5, videos: VIDEO0 + 12.5 }[id]; scrollTo({ top: at !== undefined ? scrollFor(at) : stops.at(-1)[0], behavior: REDUCED ? 'auto' : 'smooth' }); },
+  goto(id) {
+    const at = { spotify: SPG + 9, soundcloud: SCG + 9.5, instagram: IGG + 10, youtube: YTG + 10 }[id];
+    scrollTo({ top: at !== undefined ? scrollFor(at) : stops.at(-1)[0], behavior: REDUCED ? 'auto' : 'smooth' });
+  },
   act: (kind, i) => act(panes.find(p => p.kind === kind && p.i === i)),
   get z() { return zNow; },
 };
+// blvi.net/#youtube and the like land where they say
+if (/^#(spotify|soundcloud|instagram|youtube|guestbook)$/.test(location.hash)) setTimeout(() => World.goto(location.hash.slice(1)), 1200);

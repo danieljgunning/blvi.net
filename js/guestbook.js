@@ -61,7 +61,7 @@ async function loadMessages() {
             } catch(_) {}
           }
           const hasInk = !!ink;
-          let reply = '', room = '';   // room: how much of the line the handwriting needs
+          let reply = '';
           if (ink && ink.full) {
             reply = `<div class="gb-reply full"><img src="${ink.img}" alt="handwritten reply from blvi"></div>`;
           } else if (ink) {
@@ -75,13 +75,12 @@ async function loadMessages() {
             // meaningful against the text's lines.
             const t  = (ink.by / ink.ch * 100).toFixed(2);
             const wd = (ink.bw / ink.cw * 100).toFixed(2);
-            room = ` style="--ink:${wd}%"`;
             reply = `<div class="gb-reply v2" style="aspect-ratio:${ink.cw.toFixed(1)}/${ink.ch.toFixed(1)}"><img src="${ink.img}" style="top:${t}%;width:${wd}%" alt="handwritten reply from blvi"></div>`;
           }
           const tools = quillToken
             ? `<div class="quill-tools"><button class="quill-btn" data-quill="${m.id}">${hasInk ? 'redraw' : 'reply with the quill'}</button>${hasInk ? `<button class="quill-btn" data-erase="${m.id}">erase</button>` : ''}</div>`
             : '';
-          return `<div class="guestbook-message"${room}><div class="guestbook-message-name">${esc(m.name)}</div><div class="guestbook-message-text">${esc(m.message)}</div>${reply}${tools}</div>`;
+          return `<div class="guestbook-message"><div class="guestbook-message-name">${esc(m.name)}</div><div class="guestbook-message-text">${esc(m.message)}</div>${reply}${tools}</div>`;
         }).join('')
       : '';
 
@@ -108,7 +107,6 @@ async function loadMessages() {
         // (minY) stays true to where it was written.
         img.style.top   = (t.minY / ih * 100).toFixed(2) + '%';
         img.style.width = (t.tw / iw * 100).toFixed(2) + '%';
-        wrap.closest('.guestbook-message').style.setProperty('--ink', img.style.width);
         img.src = t.canvas.toDataURL('image/png');
       };
       if (img.complete) convert();

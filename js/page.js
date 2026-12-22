@@ -5,40 +5,24 @@
   document.documentElement.classList.toggle('flat', flat);
 
   const $ = id => document.getElementById(id);
-  const LINKS = [
-    ['spotify', 'https://open.spotify.com/artist/7HwF11ILY35YWfO8FTiOQg?si=qTFH5IwkQ3K8F3eNPmn7dA'],
-    ['soundcloud', 'https://soundcloud.com/blvi'],
-    ['instagram', 'https://instagram.com/danieljgunning'],
-    ['youtube', 'https://youtube.com/@danieljgunning'],
-    ['twitch', 'https://twitch.tv/blvi1'],
-    ['shop', 'https://shop.blvi.net', 'shopify'],
-  ];
-  document.querySelectorAll('[data-icons]').forEach(box => LINKS.forEach(([name, href, icon]) => {
-    const a = Object.assign(document.createElement('a'), { href, target: '_blank', rel: 'noopener', title: name });
-    a.setAttribute('aria-label', name);
-    a.style.setProperty('--i', `url("../Icons/mono/${icon || name}.png")`); a.append(document.createElement('i'));
-    box.append(a);
-  }));
+  PLATFORMS.forEach(p => {
+    const a = Object.assign(document.createElement('a'), { href: p.href, target: '_blank', rel: 'noopener', title: p.name, innerHTML: coin(p.name) });
+    a.setAttribute('aria-label', p.name); a.dataset.name = p.name;
+    $('links').append(a);
+  });
 
   // the same things as plain controls, for keyboards and screen readers (and
   // they come into view when tabbed to)
-  const list = (id, items, kind, run) => items.forEach((s, i) => {
+  const list = (id, items, kind, run) => items.forEach((s, n) => {
+    const i = kind === 'song' ? SONGS.indexOf(s) : n;
     const b = Object.assign(document.createElement('button'), { type: 'button', textContent: s.title });
     b.addEventListener('click', () => window.World ? World.act(kind, i) : run(i));
     $(id).append(b, ' ');
   });
-  list('list-songs', SONGS, 'song', i => Player.load(i));
+  list('list-spotify', SONGS.filter(s => s.sp), 'song', i => Player.load(i));
+  list('list-soundcloud', SONGS.filter(s => !s.sp), 'song', i => Player.load(i));
   list('list-photos', PHOTOS, 'photo', i => open(`https://www.instagram.com/${PHOTOS[i].kind}/${PHOTOS[i].code}/`, '_blank', 'noopener'));
   list('list-videos', VIDEOS, 'video', i => theatre(i));
-
-  const nav = [...document.querySelectorAll('nav a')];
-  nav.forEach(a => a.addEventListener('click', e => { if (window.World) { e.preventDefault(); World.goto(a.hash.slice(1)); } }));
-  const here = () => {
-    const y = scrollY + innerHeight * 0.5; let id = 'top';
-    document.querySelectorAll('#page > section').forEach(s => { if (s.offsetTop <= y) id = s.id; });
-    nav.forEach(a => a.classList.toggle('here', a.hash === '#' + id));
-  };
-  addEventListener('scroll', here, { passive: true });
 
   // videos open up close, over the water
   const th = $('theatre'), box = th.firstElementChild; let back = null;
