@@ -22,10 +22,11 @@ window.coin = name => {
   return `<svg viewBox="0 0 24 24" aria-hidden="true"><linearGradient id="${id}" x1="0" y1="1" x2="1" y2="0">${stops}</linearGradient><circle cx="12" cy="12" r="12" fill="url(#${id})"/><path fill="#fff" transform="translate(${12 - 12 * k} ${12 - 12 * k}) scale(${k})" d="${p.glyph}"/></svg>`;
 };
 
-// songs with a spotify id (`sp`) stand in the spotify section, the rest in
-// soundcloud's; keep the spotify ones first. songs with a `slug` play in full from soundcloud.com/blvi/<slug>. ones with
-// only `sp` (a spotify track id) play spotify's preview. artwork and loudness
-// for soundcloud songs come from js/waves.js; `art` here overrides the artwork.
+// songs with a spotify id (`sp`) stand in the spotify section and the rest in
+// soundcloud's; keep the spotify ones first. a `slug` plays the full song from
+// soundcloud.com/blvi/<slug>, and only songs without one play through spotify.
+// artwork and loudness for soundcloud songs come from js/waves.js; `art` here
+// overrides the artwork.
 window.SONGS = [
   { slug: 'oh-dear',   title: 'oh dear',   sp: '6kRVg5ABdJq0xsf4NeJs1k', art: 'Album%20Covers/ohdear.jpg' },
   { slug: 'without',   title: 'without',   sp: '0EtqGR1ldAmSQ2ggU3VAQZ', art: 'Album%20Covers/without.JPG' },
@@ -62,6 +63,7 @@ window.PHOTOS = [
   { code: 'DWCtK6NElIw', kind: 'reel', title: 'wildflowers',      ratio: 640 / 1136 },
   { code: 'DZkHNMFyiUL', kind: 'reel', title: 'skin care',        ratio: 720 / 1280 },
 ];
+for (const p of PHOTOS) p.href = `https://www.instagram.com/${p.kind}/${p.code}/`;
 
 // `art` names the thumbnail when maxresdefault doesn't exist (youtube only
 // makes one for uploads it holds at 720p or above)

@@ -2,28 +2,47 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>blvi</title>
   <meta name="description" content="blvi. music, photos, videos and a guestbook.">
+  <meta name="theme-color" content="#1d1f52">
   <meta property="og:title" content="blvi">
   <meta property="og:url" content="https://blvi.net">
   <meta property="og:image" content="https://blvi.net/Album%20Covers/ohdear.jpg">
-  <meta name="theme-color" content="#1d1f52">
+  <link rel="icon" href="data:,">
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Almendra&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=10">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Almendra&display=swap">
+  <link rel="stylesheet" href="css/style.css?v=21">
+
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    } }
+  </script>
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js">
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/objects/Reflector.js">
+  <link rel="preload" href="models/blvi.glb" as="fetch" crossorigin>
+
   <script>history.scrollRestoration = 'manual';</script>
+  <script src="js/content.js?v=21" defer></script>
+  <script src="js/waves.js?v=21" defer></script>
+  <script src="js/player.js?v=21" defer></script>
+  <script src="js/page.js?v=21" defer></script>
+  <script src="js/guestbook.js?v=21" defer></script>
+  <script src="js/world.js?v=21" type="module"></script>
 </head>
 <body>
   <canvas id="world" aria-hidden="true"></canvas>
 
+  <button type="button" id="onward" aria-label="scroll down to the music"><svg viewBox="0 0 64 18"><path d="M0 0Q18 9 32 11Q46 9 64 0Q47 13 32 18Q17 13 0 0Z"/></svg></button>
   <nav id="links" aria-label="blvi elsewhere"></nav>
 
+  <!-- each section is a stay in front of a platform and the way to the next; its list is for keyboards and screen readers -->
   <main id="page">
-    <section id="top">
-      <h1 class="sr">blvi</h1>
-    </section>
+    <section id="top"><h1 class="sr">blvi</h1></section>
     <section id="spotify"><h2 class="sr">spotify</h2><div class="sr" id="list-spotify"></div></section>
     <section id="soundcloud"><h2 class="sr">soundcloud</h2><div class="sr" id="list-soundcloud"></div></section>
     <section id="sky" aria-hidden="true"></section>
@@ -33,34 +52,31 @@
       <h2 class="sr">guestbook</h2>
       <div class="panel">
         <form id="gb-form">
-          <input id="gb-name" type="text" placeholder="your name" aria-label="your name" maxlength="50" required>
+          <input id="gb-name" type="text" placeholder="your name" aria-label="your name" autocomplete="nickname" maxlength="50" required>
           <textarea id="gb-message" placeholder="your message" aria-label="your message" maxlength="300" required></textarea>
-          <button class="send" id="gb-submit" type="submit">send</button>
+          <button id="gb-submit" type="submit">send</button>
           <p id="gb-note" role="status"></p>
         </form>
-        <div class="guestbook-messages" id="gb-messages"></div>
+        <div id="gb-messages"></div>
       </div>
     </section>
   </main>
 
   <div id="hud" role="region" aria-label="player">
     <button type="button" id="hud-prev" aria-label="previous song"><svg viewBox="0 0 24 24"><path d="M18 5v14L8 12zM6 5h1.6v14H6z"/></svg></button>
-    <button type="button" id="hud-play" aria-label="play"><svg class="go" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg><svg class="pause" viewBox="0 0 24 24"><path d="M7 4h3v16H7zM14 4h3v16h-3z"/></svg></button>
+    <button type="button" id="hud-play" aria-label="play">
+      <svg class="go" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>
+      <svg class="pause" viewBox="0 0 24 24"><path d="M7 4h3v16H7zM14 4h3v16h-3z"/></svg>
+    </button>
     <button type="button" id="hud-next" aria-label="next song"><svg viewBox="0 0 24 24"><path d="M6 5v14l10-7zM16.4 5H18v14h-1.6z"/></svg></button>
     <a id="hud-title" target="_blank" rel="noopener"></a>
     <canvas id="hud-wave" role="slider" tabindex="0" aria-label="position in song" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>
   </div>
-  <div id="theatre" role="dialog" aria-label="video" aria-modal="true"><div></div><button type="button">close</button></div>
+
+  <dialog id="theatre" aria-label="video" autofocus><div></div><button type="button">close</button></dialog>
+
+  <!-- the widgets that make the sound, out of sight -->
   <div class="off" aria-hidden="true"><iframe id="sc" title="soundcloud player" allow="autoplay" tabindex="-1"></iframe></div>
   <div class="off" aria-hidden="true"><div id="sp"></div></div>
-
-  <script src="https://w.soundcloud.com/player/api.js" defer></script>
-  <script src="js/content.js?v=10" defer></script>
-  <script src="js/waves.js?v=10" defer></script>
-  <script src="js/player.js?v=10" defer></script>
-  <script src="js/page.js?v=10" defer></script>
-  <script src="js/guestbook.js?v=10" defer></script>
-  <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
-  <script type="module" src="js/world.js?v=10"></script>
 </body>
 </html>

@@ -1,42 +1,47 @@
 // the few things on the page that aren't the world
 (() => {
-  // no 3d here: show everything as an ordinary page instead
-  const flat = !document.createElement('canvas').getContext('webgl2');
-  document.documentElement.classList.toggle('flat', flat);
-
   const $ = id => document.getElementById(id);
-  PLATFORMS.forEach(p => {
-    const a = Object.assign(document.createElement('a'), { href: p.href, target: '_blank', rel: 'noopener', title: p.name, innerHTML: coin(p.name) });
-    a.setAttribute('aria-label', p.name); a.dataset.name = p.name;
-    $('links').append(a);
-  });
+  const make = (tag, props) => Object.assign(document.createElement(tag), props);
 
-  // the same things as plain controls, for keyboards and screen readers (and
-  // they come into view when tabbed to)
-  const list = (id, items, kind, run) => items.forEach((s, n) => {
-    const i = kind === 'song' ? SONGS.indexOf(s) : n;
-    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: s.title });
-    b.addEventListener('click', () => window.World ? World.act(kind, i) : run(i));
-    $(id).append(b, ' ');
-  });
-  list('list-spotify', SONGS.filter(s => s.sp), 'song', i => Player.load(i));
-  list('list-soundcloud', SONGS.filter(s => !s.sp), 'song', i => Player.load(i));
-  list('list-photos', PHOTOS, 'photo', i => open(`https://www.instagram.com/${PHOTOS[i].kind}/${PHOTOS[i].code}/`, '_blank', 'noopener'));
-  list('list-videos', VIDEOS, 'video', i => theatre(i));
+  // the platforms' buttons
+  for (const { name, href } of PLATFORMS) {
+    const a = make('a', { href, title: name, target: '_blank', rel: 'noopener', innerHTML: coin(name) });
+    a.setAttribute('aria-label', name);
+    a.dataset.name = name;
+    $('links').append(a);
+  }
+
+  // the way on from the name
+  $('onward').addEventListener('click', () => $('spotify').scrollIntoView({ behavior: 'smooth' }));
+
+  // everything in the world again as plain controls, for keyboards and screen
+  // readers (they come into view when tabbed to)
+  const button = (textContent, onclick) => make('button', { type: 'button', textContent, onclick });
+  SONGS.forEach((s, i) => $(`list-${s.on}`).append(
+    button(s.title, () => i === Player.current ? Player.toggle() : Player.load(i)), ' '));
+  PHOTOS.forEach(p => $('list-photos').append(
+    make('a', { href: p.href, textContent: p.title, target: '_blank', rel: 'noopener' }), ' '));
+  VIDEOS.forEach((v, i) => $('list-videos').append(button(v.title, () => watch(i)), ' '));
 
   // videos open up close, over the water
-  const th = $('theatre'), box = th.firstElementChild; let back = null;
-  function theatre(i) {
-    const v = VIDEOS[i]; Player.pause(); back = document.activeElement;
-    const f = document.createElement('iframe');
-    Object.assign(f, { src: `https://www.youtube.com/embed/${v.id}?autoplay=1&rel=0&playsinline=1`, title: v.title, allow: 'autoplay; fullscreen; encrypted-media; picture-in-picture', allowFullscreen: true });
-    box.replaceChildren(f); th.classList.add('on'); th.querySelector('button').focus();
+  const theatre = $('theatre'), screen = theatre.firstElementChild;
+  function watch(i) {
+    Player.pause();
+    screen.replaceChildren(make('iframe', {
+      src: `https://www.youtube.com/embed/${VIDEOS[i].id}?autoplay=1&rel=0&playsinline=1`,
+      title: VIDEOS[i].title,
+      allow: 'autoplay; fullscreen; encrypted-media; picture-in-picture',
+    }));
+    theatre.showModal();
   }
-  function close() { if (!th.classList.contains('on')) return; th.classList.remove('on'); box.replaceChildren(); back?.focus?.({ preventScroll: true }); }
-  addEventListener('theatre', e => theatre(e.detail));
-  th.addEventListener('click', close);
-  addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  theatre.addEventListener('click', () => theatre.close());
+  theatre.addEventListener('close', () => screen.replaceChildren());
+  addEventListener('watch', e => watch(e.detail));
 
-  // have the player warm before anyone reaches a song
-  addEventListener('load', () => setTimeout(Player.wake, 600));
+  // have the player warm before anyone reaches a song, but not before they move
+  for (const type of ['scroll', 'pointerdown', 'keydown']) addEventListener(type, Player.wake, { once: true, passive: true });
+
+  // if the world couldn't be built (no webgl, an old browser, a blocked
+  // library), show the same things as an ordinary page
+  addEventListener('load', () => { if (!window.World) document.documentElement.classList.add('flat'); });
 })();
