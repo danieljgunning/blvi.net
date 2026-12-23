@@ -15,11 +15,11 @@ window.PLATFORMS = [
   { name: 'twitch', href: 'https://twitch.tv/blvi1', color: ['#9146ff'], size: 0.52,
     glyph: 'M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z' },
 ];
-// the platform's mark: white on a disc of its own colour
+// the platform's mark: white on a grey disc, with its own colour underneath
 window.coin = name => {
   const p = PLATFORMS.find(p => p.name === name), id = `g-${name}`, k = p.size;
   const stops = p.color.map((c, i) => `<stop offset="${i / (p.color.length - 1 || 1)}" stop-color="${c}"/>`).join('');
-  return `<svg viewBox="0 0 24 24" aria-hidden="true"><linearGradient id="${id}" x1="0" y1="1" x2="1" y2="0">${stops}</linearGradient><circle cx="12" cy="12" r="12" fill="url(#${id})"/><path fill="#fff" transform="translate(${12 - 12 * k} ${12 - 12 * k}) scale(${k})" d="${p.glyph}"/></svg>`;
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><linearGradient id="${id}" x1="0" y1="1" x2="1" y2="0">${stops}</linearGradient><circle cx="12" cy="12" r="12" fill="url(#${id})"/><circle class="grey" cx="12" cy="12" r="12"/><path fill="#fff" transform="translate(${12 - 12 * k} ${12 - 12 * k}) scale(${k})" d="${p.glyph}"/></svg>`;
 };
 
 // songs with a spotify id (`sp`) stand in the spotify section and the rest in

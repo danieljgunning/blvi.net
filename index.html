@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>blvi</title>
-  <meta name="description" content="blvi. music, photos, videos and a guestbook.">
+  <meta name="description" content="blvi. music, photos and videos.">
   <meta name="theme-color" content="#1d1f52">
   <meta property="og:title" content="blvi">
   <meta property="og:url" content="https://blvi.net">
@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Almendra&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=21">
+  <link rel="stylesheet" href="css/style.css?v=27">
 
   <script type="importmap">
     { "imports": {
@@ -27,12 +27,11 @@
   <link rel="preload" href="models/blvi.glb" as="fetch" crossorigin>
 
   <script>history.scrollRestoration = 'manual';</script>
-  <script src="js/content.js?v=21" defer></script>
-  <script src="js/waves.js?v=21" defer></script>
-  <script src="js/player.js?v=21" defer></script>
-  <script src="js/page.js?v=21" defer></script>
-  <script src="js/guestbook.js?v=21" defer></script>
-  <script src="js/world.js?v=21" type="module"></script>
+  <script src="js/content.js?v=27" defer></script>
+  <script src="js/waves.js?v=27" defer></script>
+  <script src="js/player.js?v=27" defer></script>
+  <script src="js/page.js?v=27" defer></script>
+  <script src="js/world.js?v=27" type="module"></script>
 </head>
 <body>
   <canvas id="world" aria-hidden="true"></canvas>
@@ -45,21 +44,9 @@
     <section id="top"><h1 class="sr">blvi</h1></section>
     <section id="spotify"><h2 class="sr">spotify</h2><div class="sr" id="list-spotify"></div></section>
     <section id="soundcloud"><h2 class="sr">soundcloud</h2><div class="sr" id="list-soundcloud"></div></section>
-    <section id="sky" aria-hidden="true"></section>
     <section id="instagram"><h2 class="sr">instagram</h2><div class="sr" id="list-photos"></div></section>
     <section id="youtube"><h2 class="sr">youtube</h2><div class="sr" id="list-videos"></div></section>
-    <section id="guestbook">
-      <h2 class="sr">guestbook</h2>
-      <div class="panel">
-        <form id="gb-form">
-          <input id="gb-name" type="text" placeholder="your name" aria-label="your name" autocomplete="nickname" maxlength="50" required>
-          <textarea id="gb-message" placeholder="your message" aria-label="your message" maxlength="300" required></textarea>
-          <button id="gb-submit" type="submit">send</button>
-          <p id="gb-note" role="status"></p>
-        </form>
-        <div id="gb-messages"></div>
-      </div>
-    </section>
+    <section id="night" aria-hidden="true"></section>
   </main>
 
   <div id="hud" role="region" aria-label="player">

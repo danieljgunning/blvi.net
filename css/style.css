@@ -1,20 +1,14 @@
 /* the world does the work. the page over it is a few words of type. */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 :root {
-  --day: 0;                                              /* 0 at night, 1 at sunrise; set by world.js */
-  --ink: color-mix(in oklab, #fff, #14193a calc(var(--day) * 100%));
   --edge: clamp(1.1rem, 2.6vw, 2.4rem);
   --foot: max(1.2rem, env(safe-area-inset-bottom));      /* clear of a phone's home bar */
   --glide: cubic-bezier(.22, 1, .36, 1);
 }
-@supports not (color: color-mix(in oklab, red, red)) {
-  :root { --ink: #fff; }
-  .day { --ink: #14193a; }
-}
 html { background: #0b0d22; scrollbar-width: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html::-webkit-scrollbar { display: none; }
 html:has(#theatre[open]) { overflow: hidden; }
-body { color: var(--ink); font: 400 1.0625rem/1.4 'Almendra', serif; letter-spacing: .01em; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+body { color: #fff; font: 400 1.0625rem/1.4 'Almendra', serif; letter-spacing: .01em; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; touch-action: manipulation; }
 :focus-visible { outline: 1.5px solid currentColor; outline-offset: 4px; }
@@ -32,16 +26,15 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 #world { position: fixed; inset: 0; width: 100%; height: 100vh; height: 100lvh; opacity: 0; transition: opacity 1.8s; touch-action: manipulation; }
 .ready #world { opacity: 1; }
 #page { position: relative; pointer-events: none; }
-#page :is(a, button, .panel) { pointer-events: auto; }
+#page :is(a, button) { pointer-events: auto; }
 #top { position: relative; height: 170vh; }
-#spotify, #soundcloud, #instagram { height: 300vh; }      /* a screen's worth of standing still, then the way to the next */
-#sky { height: 220vh; }
-#youtube { height: 230vh; }
+#spotify, #soundcloud, #instagram, #youtube { height: 300vh; }      /* a screen's worth of standing still, then the way to the next */
+#night { height: 150vh; }
 
 /* the name in type, if the chrome one can't be had */
 .nameless #top h1 { inset: 30vh 0 auto; width: auto; height: auto; clip-path: none; text-align: center; font: 400 9rem/1 'Almendra', serif; }
 
-/* the platforms, always within reach; the one whose stretch you're in stands up */
+/* the platforms, always within reach: grey, until you're in their part of it */
 #links {
   position: fixed; z-index: 11; left: 0; right: 0; bottom: var(--foot); display: flex; justify-content: center; align-items: center; gap: .7rem;
   pointer-events: none; opacity: 0; transition: opacity 1.4s 1.2s;
@@ -53,6 +46,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 #links a::after { content: ''; position: absolute; inset: -.35rem; }       /* easier to hit with a thumb */
 #links svg { display: block; width: 100%; height: 100%; }
+.grey { fill: #6d7280; transition: opacity .8s; }
+.here .grey { opacity: 0; }
 #links a:hover { scale: 1.1; opacity: 1; }
 #links a.here { scale: 1.22; margin-inline: .25rem; opacity: 1; }
 
@@ -65,13 +60,13 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .ready:not(.has-hud) #onward:not(.gone) { opacity: 1; visibility: visible; transition: opacity 1.6s 3.2s, visibility 0s 3.2s; }
 @media (max-aspect-ratio: 17/20) { #onward { top: 62vh; top: 62lvh; } }      /* the name stands higher on a phone */
 @media (max-height: 500px) { #onward { top: 67vh; top: 67lvh; padding-block: .5rem; } #onward svg { width: 46px; } }      /* and there's little room when it's turned */
-#onward svg { display: block; width: 64px; fill: #fff; filter: drop-shadow(0 0 7px rgba(20, 8, 40, .55)); animation: sink 3.4s ease-in-out infinite; }
+#onward svg { display: block; width: 64px; fill: #fff; filter: drop-shadow(0 0 6px rgba(30, 14, 60, .8)); animation: sink 3.4s ease-in-out infinite; }
 @keyframes sink { 0% { translate: 0 -7px; opacity: 0; } 40%, 60% { opacity: .95; } 100% { translate: 0 9px; opacity: 0; } }
 
 /* now playing */
 #hud {
   position: fixed; z-index: 12; left: 50%; bottom: calc(var(--foot) + 2.9rem); display: flex; align-items: center; gap: .9rem;
-  text-shadow: 0 0 18px rgba(8, 10, 30, calc(.6 - var(--day) * .6));
+  filter: drop-shadow(0 0 5px rgba(8, 10, 40, .6));
   translate: -50% 3rem; opacity: 0; visibility: hidden; transition: translate .9s var(--glide), opacity .9s, visibility .9s;
 }
 #hud.out { translate: -50% 0; opacity: 1; visibility: visible; }
@@ -84,48 +79,6 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 #hud-title svg { flex: none; width: 17px; height: 17px; opacity: .85; }
 #hud-title span { overflow: hidden; text-overflow: ellipsis; padding-block: .15rem; }
 #hud-wave { width: clamp(110px, 17vw, 240px); height: 26px; cursor: pointer; touch-action: none; }
-
-/* sunrise: write something, and leave. the page dissolves just above the
-   controls instead of running under them */
-#guestbook {
-  display: flex; flex-direction: column; align-items: center; min-height: 152vh; padding: 100vh var(--edge) calc(var(--foot) + 4.3rem); scroll-margin-top: -40vh;
-  --fade: linear-gradient(#000 calc(var(--cut, 200vh) - 3.5rem), transparent var(--cut, 200vh));
-  -webkit-mask-image: var(--fade); mask-image: var(--fade);
-}
-.has-hud #guestbook { padding-bottom: calc(var(--foot) + 7.3rem); }
-.panel { width: 100%; max-width: 30rem; text-align: center; }
-#gb-form { display: grid; gap: .3rem; }
-#gb-form :is(input, textarea) {
-  width: 100%; padding: .7rem 0; border: 0; border-bottom: 1px solid; border-radius: 0; background: none; color: inherit;
-  font: inherit; font-size: 1.125rem; letter-spacing: inherit; text-align: center; resize: none; outline: none;
-}
-#gb-form textarea { height: 3.9rem; }
-#gb-form ::placeholder { color: inherit; opacity: .9; }
-#gb-form :is(input, textarea):not(:focus) { border-color: color-mix(in srgb, currentColor 45%, transparent); }
-#gb-submit { justify-self: center; margin-top: .4rem; padding: .3rem .8rem; font-size: 1.3rem; line-height: 1; transition: letter-spacing .6s var(--glide); }
-#gb-submit:hover { letter-spacing: .08em; }
-#gb-submit:disabled { opacity: .5; cursor: progress; }
-#gb-note { min-height: 1.5em; }
-#gb-messages:not(:empty) { display: grid; gap: 1.7rem; margin-top: 1.6rem; }
-.gb-entry { position: relative; min-width: 0; }
-.gb-name { font-size: 1.2rem; line-height: 1.25; overflow-wrap: anywhere; }
-.gb-text { overflow-wrap: anywhere; opacity: .85; }
-.gb-reply { margin-top: .45rem; }
-.gb-reply img { display: block; margin-inline: auto; max-width: 70%; max-height: 34px; }
-.day :is(.gb-reply img, .quill-canvas) { filter: brightness(0); }          /* replies are inked in white */
-
-/* the quill: writing replies by hand, signed in at /#quill, on a computer */
-.quill-tools { display: flex; justify-content: center; gap: 1.25rem; margin-top: .5rem; }
-.quill-btn { font-size: .85rem; border-bottom: 1px solid; opacity: .7; transition: opacity .3s; }
-.quill-btn:hover { opacity: 1; }
-.quill-canvas { position: absolute; top: 0; left: 0; width: 100%; border: 1px dashed rgba(255, 255, 255, .4); touch-action: none; cursor: crosshair; }
-.quill-login {
-  position: fixed; z-index: 20; right: 1.2rem; bottom: 1.2rem; display: flex; flex-direction: column; gap: .6rem; width: 220px; padding: 1rem 1.1rem;
-  color: #fff; background: rgba(8, 10, 30, .9); border: 1px solid rgba(255, 255, 255, .1);
-}
-.quill-login input { width: 100%; padding: .4rem 0; border: 0; border-bottom: 1px solid rgba(255, 255, 255, .3); background: none; color: inherit; font: inherit; outline: none; }
-.quill-login input::placeholder { color: inherit; opacity: .7; }
-.quill-login input:focus { border-color: #fff; }
 
 /* videos, up close */
 #theatre { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; border: 0; color: #fff; background: rgba(5, 7, 20, .88); }
@@ -146,7 +99,10 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   #hud { width: calc(100vw - 1.6rem); gap: .2rem; bottom: calc(var(--foot) + 2.7rem); }
   #hud-title { flex: 1; min-width: 0; max-width: none; }
   #hud-wave { width: 64px; }
-  .quill-tools, .quill-login { display: none; }
+}
+/* a phone on its side has the player over the horizon, which is bright by day */
+@media (max-height: 500px) {
+  .day #hud { color: #0a1330; filter: drop-shadow(0 0 5px rgba(235, 244, 255, .9)); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01s !important; transition-delay: 0s !important; animation-duration: .01s !important; }
@@ -158,7 +114,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .flat #links { opacity: 1; }
 .flat #page { padding-bottom: 9rem; }
 .flat #page section { height: auto; min-height: 0; max-width: 40rem; margin-inline: auto; padding: 4rem var(--edge) 0; -webkit-mask-image: none; mask-image: none; }
-.flat :is(#sky, #onward) { display: none; }
+.flat :is(#night, #onward) { display: none; }
 .flat .sr { position: static; width: auto; height: auto; max-width: none; max-height: none; clip-path: none; white-space: normal; background: none; padding: 0; }
 .flat h1 { font: 400 6rem/1 'Almendra', serif; }
 .flat h2 { font: 400 2rem/1.4 'Almendra', serif; }

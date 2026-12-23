@@ -1,6 +1,6 @@
-// the world: one long stretch of still water, from sunset through the night to
-// sunrise. scrolling moves you forward over it. everything on the page stands
-// somewhere along the way.
+// the world: one long stretch of still water, over one day, from sunrise to a
+// night of stars. scrolling moves you forward over it. everything on the page
+// stands somewhere along the way.
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 
@@ -15,22 +15,24 @@ const rand = i => { const x = Math.sin(i * 127.1 + 11.7) * 43758.5453; return x 
 // you stop in front of each platform with everything it holds laid out at once,
 // `REACH` ahead of you. the hours only pass on the way between
 const REACH = 13;
-const SP = -36, SC = SP - 58, SKYZ = SC - 44, IG = SKYZ - 44, YT = IG - 58;      // SKYZ: open water, the constellation
-const END = YT - 54;                                   // where you come to rest
+const SP = -36, SC = SP - 58, IG = SC - 58, YT = IG - 58;
+const END = YT - 54;                                   // where you come to rest, under the stars
 const pathX = z => Math.sin(z * 0.045) * 1.9 * clamp(-z / 20) * clamp((z - END) / 24);
 
 // ── the sky, hour by hour. [distance, horizon, low, middle, top, cloud light,
 // cloud shade, stars, haze brightness] ──
 const HOURS = [
-  [0,        '#ff9a4d', '#c4523f', '#54335f', '#121738', '#ff8a52', '#33203f', 0.0],
-  [SP,       '#e8744a', '#9c3f55', '#3a2a5c', '#0d1230', '#dd6455', '#241b3a', 0.15],
-  [SC,       '#86456f', '#3b2f68', '#151b48', '#060822', '#6d3f78', '#121331', 0.65],
-  [SKYZ,     '#2c5779', '#16325c', '#091636', '#020510', '#34597f', '#091228', 1],
-  [IG,       '#336880', '#183a60', '#0a1a3c', '#030816', '#406b8a', '#0b1830', 1],
-  [YT,       '#d4837f', '#70598f', '#27376f', '#0b1538', '#c07b92', '#29264f', 0.45],
-  [END + 24, '#ffab82', '#c97f93', '#51659f', '#1b3069', '#ffa58c', '#574c7c', 0.05],
-  [END,      '#ffd093', '#f7a184', '#7893c0', '#2a5293', '#ffd8b4', '#8f789c', 0],
+  [0,       '#ffd093', '#f7a184', '#7893c0', '#2a5293', '#ffd8b4', '#8f789c', 0],       // sunrise
+  [SP,      '#ffe2b4', '#a9c3d8', '#5a90c8', '#245a9e', '#fff0d8', '#8b9dbd', 0],       // morning
+  [SC,      '#cfe2ea', '#82b2d8', '#3d7fc2', '#174b92', '#fbfdff', '#87a0c2', 0],       // the middle of the day
+  [SC - 30, '#ffd79a', '#dba98c', '#7288b4', '#2a4c8c', '#ffdca8', '#8a7ea0', 0],       // late
+  [IG,      '#ff9a4d', '#c4523f', '#54335f', '#121738', '#ff8a52', '#33203f', 0.05],    // sunset
+  [YT,      '#86456f', '#3b2f68', '#151b48', '#060822', '#6d3f78', '#121331', 0.65],    // dusk
+  [END,     '#2c5779', '#16325c', '#091636', '#020510', '#34597f', '#091228', 1],       // night
 ].map(([z, ...c]) => ({ z, c: c.slice(0, 6).map(h => new THREE.Color(h)), stars: c[6] }));
+
+// the sun, over the same day: [distance, how far to the right, how high]
+const SUN = [[0, -0.16, 0.06], [SP, -0.5, 0.46], [SC, -0.12, 1.4], [SC - 30, 0.1, 0.6], [IG, 0.05, 0.085], [IG - 26, 0.08, -0.08]];
 
 const NOISE = /* glsl */`
   float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -50,7 +52,6 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: TOUCH, powerPrefer
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x000000, 0.021);
 const cam = new THREE.PerspectiveCamera(42, 1, 0.1, 900);
-cam.layers.enable(1);                                  // things the water doesn't mirror
 
 // ── sky strip ──
 const U = {                                            // shared by every shader
@@ -236,11 +237,12 @@ const chrome = new THREE.ShaderMaterial({
       c += vec3(.8, .88, 1.) * pow(max(dot(r, normalize(vec3(.75, .3, .55))), 0.), 40.) * .7;
       c += up * pow(1. - max(dot(-v, n), 0.), 3.) * .7;
       c = mix(c * c * 1.7, c, .4);
+      float hi = max(c.r, max(c.g, c.b)); if (hi > .6) c *= (.6 + .36 * (1. - exp((.6 - hi) / .36))) / hi;      // bright, never blank
       gl_FragColor = vec4(c * (1. + uLevel * .3), 1.);
       #include <colorspace_fragment>
     }`,
 });
-const NAMEZ = -13, NAMEZ2 = END - 30;
+const NAMEZ = -13;
 let nameSize = null, nameBorn = 0;
 // models/blvi.glb is danieljgunning.github.io/chrome/chrome.glb with an eighth of
 // the triangles and no visible difference. it's one mesh: a buffer of positions
@@ -283,19 +285,14 @@ function halves(text) {
   }
   return best;
 }
-// type on a plane, 1 unit to 132 pixels
-function label(lines, colors = ['#fff']) {
+// type on a plane, 1 unit to 132 pixels: dark by day, white after sunset
+function label(lines, day) {
   const c = document.createElement('canvas'), x = c.getContext('2d');
   c.width = Math.ceil(Math.max(...lines.map(measure))) + 40; c.height = 132 + (lines.length - 1) * 96;
-  const ink = x.createLinearGradient(20, 0, c.width - 20, 0);
-  colors.forEach((h, i) => ink.addColorStop(i / (colors.length - 1 || 1), h));
-  const write = () => lines.forEach((l, i) => x.fillText(l, c.width / 2, 66 + i * 96));
-  x.font = FACE; x.fillStyle = ink; x.textAlign = 'center'; x.textBaseline = 'middle'; write();
-  const light = x.createLinearGradient(0, 25, 0, 90);               // lit from above
-  light.addColorStop(0, 'rgba(255, 255, 255, .28)'); light.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  x.globalCompositeOperation = 'source-atop'; x.fillStyle = light; x.fillRect(0, 0, c.width, c.height);
-  x.globalCompositeOperation = 'destination-over'; x.fillStyle = ink;                 // and lifted off the sky
-  x.shadowColor = 'rgba(12, 8, 36, .8)'; x.shadowBlur = 18; write();
+  x.font = FACE; x.fillStyle = x.strokeStyle = day ? '#050d26' : '#fff'; x.lineWidth = day ? 3 : 1; x.textAlign = 'center'; x.textBaseline = 'middle';
+  const write = () => lines.forEach((l, i) => { x.fillText(l, c.width / 2, 66 + i * 96); x.strokeText(l, c.width / 2, 66 + i * 96); });
+  x.shadowColor = day ? 'rgba(235, 244, 255, .6)' : 'rgba(12, 8, 36, .85)'; x.shadowBlur = 18; write();      // a glow, to lift it off the sky
+  x.shadowBlur = 0; x.shadowColor = 'transparent'; write();                                                 // and the letters, clean over it
   const m = new THREE.Mesh(new THREE.PlaneGeometry(c.width / 132, c.height / 132), new THREE.MeshBasicMaterial({ map: sharp(c), transparent: true, depthWrite: false }));
   m.renderOrder = 3;
   return m;
@@ -337,10 +334,10 @@ async function getImage(p) {
 // ── the platforms: where you stand, what's laid out there, how tall it may be,
 // and how it goes when you do ──
 const places = [
-  { on: 'spotify', stand: SP, most: 2.05, leave: 'sink', panes: [] },
-  { on: 'soundcloud', stand: SC, most: 2.05, leave: 'stars', panes: [] },
+  { on: 'spotify', stand: SP, day: true, most: 2.05, leave: 'sink', panes: [] },
+  { on: 'soundcloud', stand: SC, day: true, most: 2.05, leave: 'flock', panes: [] },
   { on: 'instagram', stand: IG, most: 4, leave: 'part', panes: [] },
-  { on: 'youtube', stand: YT, most: 2.9, leave: 'sink', panes: [] },
+  { on: 'youtube', stand: YT, most: 2.9, leave: 'stars', panes: [] },
 ];
 const [spotify, soundcloud, instagram, youtube] = places;
 SONGS.forEach((s, i) => (s.sp ? spotify : soundcloud).panes.push(pane({ kind: 'song', i, seed: i, title: s.title, src: s.art, w: 1.7, h: 1.7 })));
@@ -348,34 +345,20 @@ PHOTOS.forEach((s, i) => instagram.panes.push(pane({ kind: 'photo', i, seed: i +
 VIDEOS.forEach((s, i) => youtube.panes.push(pane({
   kind: 'video', i, seed: i + 300, title: s.title, src: `https://i.ytimg.com/vi/${s.id}/${s.art || 'maxresdefault'}.jpg`, crop: true, w: 4, h: 3,
 })));
-// each has its name over it, in its own colour
-places.forEach((o, i) => {
-  const { href, color } = platform(o.on), g = new THREE.Group();
-  g.visible = false; scene.add(g);
-  o.sign = { kind: 'sign', href, g, i, hover: 0, live: false, size: 1, y: 3 };
-  o.color = color; o.tint = new THREE.Color(color[2] || color[0]);
-});
+for (const o of places) { const { color } = platform(o.on); o.tint = new THREE.Color(color[2] || color[0]); }
 
 // type goes in once there's a typeface to write it with
 let typed = false;
-const titled = document.fonts.load(FACE).catch(() => {}).then(() => {
-  typed = true;
-  for (const { on, color, sign } of places) {
-    sign.label = label([on], color);
-    sign.label.material.fog = false;
-    sign.label.userData.pane = sign; hits.push(sign.label);
-    sign.g.add(sign.label);
-  }
-});
+const titled = document.fonts.load(FACE).catch(() => {}).then(() => { typed = true; });
 
 // lays a platform's things out in rows, as large as will fit the window, on a
 // shallow curve around you
 function arrange(o) {
   const n = o.panes.length, small = H < 500, high = 2 * Math.tan(cam.fov * Math.PI / 360) * REACH, wide = high * W / H, unit = H / high;
   const most = tall ? o.most * 1.25 : o.most, GAP = 0.2, lift = tall ? 0.17 : 0.2;                // lift: how far the horizon may drop to make room
-  const type = (tall ? 12.5 : small ? 11 : 15) * 1.32 / unit, sign = (tall ? 42 : small ? 30 : 54) * 1.32 / unit;
+  const type = (tall ? 12.5 : small ? 11 : 16) * 1.32 / unit;
   const heightAt = y => EYE + (0.5 + lift - y / H) * high;
-  const floor = Math.max(0.28, heightAt(hudTop - 4)), roomH = heightAt(H * (tall ? 0.075 : 0.045)) - floor - sign, roomW = wide * (tall ? 0.9 : 0.86);
+  const floor = Math.max(0.28, heightAt(hudTop - 4)), roomH = heightAt(H * (tall ? 0.075 : 0.06)) - floor, roomW = wide * (tall ? 0.9 : 0.86);
   const titles = o.panes.some(p => p.title);
 
   const fit = lines => {
@@ -411,7 +394,7 @@ function arrange(o) {
       const lines = plan.lines > 1 && natural(p) * 0.9 > cell(p) ? halves(p.title) : [p.title];
       if (p.label?.userData.lines !== lines.length) {
         if (p.label) { p.g.remove(p.label); p.label.geometry.dispose(); p.label.material.map.dispose(); p.label.material.dispose(); }
-        p.g.add(p.label = label(lines)); p.label.userData.lines = lines.length;
+        p.g.add(p.label = label(lines, o.day)); p.label.userData.lines = lines.length;
       }
       const { width, height } = p.label.geometry.parameters, k = Math.min(type, cell(p) / (width - 0.3)) / p.size;
       p.label.scale.setScalar(k);
@@ -419,9 +402,8 @@ function arrange(o) {
     });
   });
   o.top = floor + sets.length * step - h * GAP * 0.8;
-  o.sign.size = sign; o.sign.y = o.top + sign * 0.62;
   // the horizon drops only as far as it takes to centre all this
-  o.lift = clamp(-0.035 + ((floor + o.sign.y + sign * 0.5) / 2 - EYE) / high, 0, lift);
+  o.lift = clamp(-0.035 + ((floor + o.top) / 2 - EYE) / high, 0, lift);
 }
 
 // ── the waveform, standing on the horizon like a town at night ──
@@ -431,7 +413,7 @@ bars.frustumCulled = false; bars.visible = false; scene.add(bars);
 bars.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(BARS * 3), 3);
 let barsOn = 0; const barTint = new THREE.Color(), white = new THREE.Color(1, 1, 1);
 
-// ── birds, crossing the last of the light ──
+// ── birds, while there's light ──
 const birds = (() => {
   const n = 34, wing = k => [0,0,.1, 0,0,-.14, .45*k,0,.17,  .45*k,0,.17, 0,0,-.14, .43*k,0,.0,  .45*k,0,.17, .43*k,0,.0, 1.05*k,0,-.16];
   const v = new Float32Array([...wing(1), ...wing(-1), 0,0,.3, .05,0,0, -.05,0,0, .05,0,0, -.05,0,0, 0,0,-.36]);
@@ -483,7 +465,7 @@ const motes = (() => {
   m.frustumCulled = false; scene.add(m); return m;
 })();
 
-// ── "blvi" among the stars, straight ahead on the open water ──
+// ── "blvi" among the stars, where it all ends ──
 const cons = new THREE.Group(); scene.add(cons);
 const consPts = [], consLines = [];
 {
@@ -523,10 +505,10 @@ const effects = TOUCH ? null : Promise.all(['EffectComposer', 'RenderPass', 'Unr
 
 // ── fitting the window ──
 const root = document.documentElement, $ = id => document.getElementById(id);
-const book = $('guestbook'), links = $('links'), hud = $('hud'), theatre = $('theatre'), onward = $('onward');
+const links = $('links'), hud = $('hud'), theatre = $('theatre'), onward = $('onward');
 const DETAIL = [1, 0.82, 0.67, 0.55];                  // how much of full resolution to draw, best first
 const MOST = TOUCH ? 3e6 : 5e6;                        // pixels, however large the screen
-let W = 0, H = 0, tall = false, detail = 0, drawn = '', stops = [], rest = 0, view = 42, raised = 0, bookTop = 0, linksTop = 0, hudTop = 0, screens = 0;
+let W = 0, H = 0, tall = false, detail = 0, drawn = '', stops = [], view = 42, hudTop = 0, screens = 0;
 
 const EYE = 1.55;                                      // how high you are over the water
 function layout() {
@@ -547,20 +529,12 @@ function layout() {
   cons.scale.setScalar(tall ? 2.35 : 4.6);
 
   // scroll position → distance. each section of the page is a stay in front of
-  // its platform, then the flight to the next. at the end you come to rest with
-  // the form just under the horizon (or higher, where a short window needs the
-  // room for the player and buttons); past that the page simply scrolls on
-  // through the messages
-  const top = id => $(id).offsetTop, max = root.scrollHeight - innerHeight, form = $('gb-form').getBoundingClientRect();
-  const above = el => innerHeight - parseFloat(getComputedStyle(el).bottom) - el.offsetHeight;
-  bookTop = book.offsetTop; linksTop = above(links); hudTop = above(hud);
-  const formAt = innerHeight * (tall ? 0.52 : 0.6);
-  raised = Math.max(0, formAt - (hudTop - form.height - 6));       // the name makes room by as much
-  rest = Math.min(max, scrollY + form.top - formAt + raised);
-  const stay = (id, z) => [[top(id), z + 0.9], [top(id) + H, z]];      // still drifting forward, only just
+  // its platform, then the flight to the next
+  const top = id => $(id).offsetTop, stay = (id, z) => [[top(id), z + 0.9], [top(id) + H, z]];      // still drifting forward, only just
+  hudTop = innerHeight - parseFloat(getComputedStyle(hud).bottom) - hud.offsetHeight;
   stops = [
-    [0, 0], ...stay('spotify', SP), ...stay('soundcloud', SC), [top('sky'), SKYZ + 1], [top('sky') + H * 0.4, SKYZ],
-    ...stay('instagram', IG), ...stay('youtube', YT), [rest, END],
+    [0, 0], ...stay('spotify', SP), ...stay('soundcloud', SC), ...stay('instagram', IG), ...stay('youtube', YT),
+    [top('night'), END + 1], [root.scrollHeight - innerHeight, END],
   ];
   places.forEach(arrange);
   pairStars();
@@ -573,8 +547,9 @@ function along(y) {
   return lerp(za, zb, za - zb > 2 ? smooth(t) : t);
 }
 addEventListener('resize', layout); layout();
-const sizes = new ResizeObserver(layout);
-for (const id of ['page', 'gb-messages']) sizes.observe($(id));      // messages arriving move the form
+const mark = () => { screens = scrollY / H; };           // where you are, for when the window changes size
+addEventListener('scroll', mark, { passive: true }); mark();
+new ResizeObserver(layout).observe($('page'));
 
 // if the machine can't keep up, draw fewer pixels rather than fewer frames. where
 // that doesn't help (a phone saving its battery holds every page to 30 a
@@ -626,19 +601,21 @@ function hour(z) {
   const a = HOURS[i - 1], b = HOURS[i], t = smooth(clamp((z - a.z) / (b.z - a.z)));
   [U.uH, U.uL, U.uM, U.uZ, U.uCL, U.uCS].forEach((u, k) => u.value.copy(a.c[k]).lerp(b.c[k], t));
   U.uStars.value = lerp(a.stars, b.stars, t);
-  const evening = z > SKYZ, dawn = smooth(clamp((YT + 16 - z) / (YT + 16 - END)));
-  U.uSun.value.set(evening ? 0.16 : -0.1, evening ? lerp(0.05, -0.09, clamp(z / SP)) : lerp(-0.1, 0.085, dawn), -1).normalize();
-  U.uSunAmt.value = evening ? 1 - smooth(clamp(z / (SP - 8))) : dawn;
-  // the moon comes up with the stars and goes down behind the photos
-  const risen = smooth(clamp((SC - 14 - z) / (SC - IG - 20))), set = smooth(clamp((IG - 4 - z) / 34));
-  U.uMoonAmt.value = smooth(clamp((SC - 12 - z) / 22)) * (1 - set);
-  U.uMoon.value.set(tall ? 0.12 : 0.44, (tall ? lerp(0.1, 0.6, risen * risen) : lerp(0.12, 0.43, risen)) - set * 0.3, -1).normalize();
+  let k = 1; while (k < SUN.length - 1 && z < SUN[k][0]) k++;
+  const [from, x0, y0] = SUN[k - 1], [to, x1, y1] = SUN[k], along = smooth(clamp((z - from) / (to - from)));
+  U.uSun.value.set(lerp(x0, x1, along), lerp(y0, y1, along), -1).normalize();
+  U.uSunAmt.value = 1 - smooth(clamp((IG - 6 - z) / 26));
+  // the moon comes up at dusk
+  const risen = smooth(clamp((YT + 16 - z) / (YT + 16 - END)));
+  U.uMoonAmt.value = smooth(clamp((YT + 14 - z) / 34));
+  U.uMoon.value.set(tall ? 0.13 : 0.44, lerp(-0.02, tall ? 0.2 : 0.29, risen), -1).normalize();
   U.uGone.value = -z;
+  scene.fog.density = lerp(0.01, 0.021, U.uStars.value);
   scene.fog.color.copy(U.uH.value).lerp(U.uL.value, 0.35).multiplyScalar(0.8);
 }
 
 // ── frame ──
-let zNow = along(scrollY), last = 0, skyAge = 9, frames = 0, heard = 0, lastBeat = 0, day = -1, cut = 0, here = null, rush = 0;
+let zNow = along(scrollY), last = 0, skyAge = 9, frames = 0, heard = 0, lastBeat = 0, here = null, light = null, rush = 0;
 const warm = new THREE.Color('#ffd18c'), buttons = [...links.children];
 const look = new THREE.Vector3(), at = new THREE.Vector3(), size = new THREE.Vector3(), still = new THREE.Quaternion(), mtx = new THREE.Matrix4(), col = new THREE.Color();
 
@@ -651,7 +628,6 @@ function frame(ms) {
   const t = U.uTime.value += dt;
   frames++;
 
-  screens = scrollY / H;
   const was = zNow;
   zNow += (along(scrollY) - zNow) * ease(REDUCED ? 1 : 0.075);
   if (!REDUCED) rush += (Math.min(1, Math.abs(zNow - was) / (dt || 1) / 45) - rush) * ease(0.12);
@@ -664,9 +640,11 @@ function frame(ms) {
   U.uTint.value.lerp(places.find(o => o.on === here)?.tint ?? warm, ease(0.03));
   writeStars();
   for (const o of places) movePlace(o, t, ease);
+  if (written > 0) gather(t);
   moveBars(ease);
-  birds.material.uniforms.uAt.value = Math.min(zNow, 0) * 0.35 + (zNow < SKYZ ? zNow * 0.65 : 0);
-  birds.visible = zNow > SC + 18 || zNow < YT + 18;
+  const roost = smooth(clamp((IG - 3 - zNow) / 34));   // at dusk they make for the horizon
+  birds.material.uniforms.uAt.value = Math.min(zNow, 0) * 0.92 - roost * 260;
+  birds.visible = roost < 1;
   if (!TOUCH && frames % 3 === 0) trail(t);
   dressPage();
 
@@ -697,58 +675,39 @@ function walk(t, ease) {
   // make room; on the way between, the water winds and the view opens out
   let near = 0, drop = 0;
   for (const o of places) { const k = 1 - smooth(clamp((Math.abs(zNow - o.stand) - 1) / 17)); if (k > near) { near = k; drop = k * o.lift; } }
-  const up = smooth(clamp((SC - 5 - zNow) / 26)) * (1 - smooth(clamp((SKYZ - 3 - zNow) / 20)));      // at the constellation
-  const start = 1 - smooth(clamp(-zNow / 14)), end = smooth(clamp((END + 18 - zNow) / 18)), sway = lerp(1, 0.35, near);
+  const up = smooth(clamp((YT - 5 - zNow) / 30));      // at the constellation
+  const start = 1 - smooth(clamp(-zNow / 14)), sway = lerp(1, 0.35, near);
   cam.fov = view + rush * 9; cam.setViewOffset(W, H, 0, -drop * H, W, H);
-  cam.position.set(pathX(zNow) + sx * 0.7, EYE - sy * 0.3 * sway + Math.sin(t * 0.5) * 0.025 + end * 0.5, zNow);
+  cam.position.set(pathX(zNow) + sx * 0.7, EYE - sy * 0.3 * sway + Math.sin(t * 0.5) * 0.025, zNow);
   look.set(
     lerp(lerp(pathX(zNow - 9), 0, start), pathX(zNow), near) + sx * 2.1 * sway,
-    cam.position.y + start * (tall ? 0.2 : 0.75) + up * (tall ? 2.9 : 2.35) + end * (tall ? 0.6 : 0.35) - sy * 1.1 * sway,
+    cam.position.y + start * (tall ? 0.2 : 0.75) + up * (tall ? 2.9 : 2.35) - sy * 1.1 * sway,
     zNow - 9);
   cam.lookAt(look); cam.updateMatrixWorld();
   dome.position.set(cam.position.x, 0, zNow);
   water.position.set(Math.round(cam.position.x), 0, zNow - 200);
 }
 
-// the name rises out of the water, lifts away as you pass under, and is waiting
-// ahead at sunrise
+// the name rises out of the water, and lifts away as you pass under
 function moveName(t) {
-  const again = zNow < SKYZ, s = (tall ? 5.4 : again ? 11 : 8.4) / nameSize.x * (tall && again ? 1.5 : 1), h = nameSize.y * s;
-  const risen = smooth(clamp((YT - 5 - zNow) / 30));
-  name.visible = again ? risen > 0 : zNow > -22;
-  // at the end the form lies on the water, so the name leaves it clear
-  if (again !== name.dry) { name.dry = again; name.traverse(o => o.layers.set(again ? 1 : 0)); }
-  name.scale.setScalar(s);
-  const turn = sx * 0.5 + Math.sin(t * 0.35) * 0.09;
-  if (again) {
-    const past = (Math.max(0, scrollY - rest) + raised) / H * 2 * Math.tan(cam.fov * Math.PI / 360) * (END - NAMEZ2);     // scrolls off with the page
-    name.position.set(0, lerp(-h * 0.6, h / 2 + (tall ? 5.2 : 2.6), risen) + Math.sin(t * 0.4) * 0.12 + past, NAMEZ2);
-    name.rotation.set(0, turn + (1 - risen) * 0.7, 0);
-    return;
-  }
+  const s = (tall ? 5.4 : 8.4) / nameSize.x, h = nameSize.y * s;
+  name.visible = zNow > -22;
+  if (!name.visible) return;
   const up = REDUCED ? 1 : 1 - Math.pow(1 - clamp((t - nameBorn - 0.3) / 3.6), 3), pass = clamp(-zNow / 13);
+  name.scale.setScalar(s);
   name.position.set(0, lerp(-h * 0.62, h / 2 + 0.35, up) + Math.sin(t * 0.55) * 0.05 + pass * pass * 9, NAMEZ);
-  name.rotation.set(sy * 0.12 - pass * 0.5, (1 - up) * -0.9 + turn, 0);
+  name.rotation.set(sy * 0.12 - pass * 0.5, (1 - up) * -0.9 + sx * 0.5 + Math.sin(t * 0.35) * 0.09, 0);
   if (up > 0.02 && up < 0.97 && t - lastDrop > 0.3) { lastDrop = t; ripple((Math.random() - 0.5) * 7, NAMEZ, 1 - up * 0.6); }
 }
 
+// how far you travel while each platform's things are leaving, and when they're out of sight
+const LEAVING = { sink: { takes: 17, gone: 17 }, flock: { takes: 32, gone: 32 }, part: { takes: 15, gone: REACH }, stars: { takes: 17, gone: 52 } };
 // everything at one platform. it all stands up out of the water as you come in,
 // top row first; how it goes is its own
 function movePlace(o, t, ease) {
-  const ahead = zNow - o.stand, coming = clamp((33 - ahead) / 29.5), going = clamp(-ahead / (o.leave === 'part' ? 15 : 17)), wall = o.stand - REACH, midX = pathX(o.stand);
+  const ahead = zNow - o.stand, coming = clamp((33 - ahead) / 29.5), { takes, gone } = LEAVING[o.leave], going = clamp(-ahead / takes), wall = o.stand - REACH, midX = pathX(o.stand);
   if (Math.abs(ahead) < 75) o.panes.forEach(wantImage);
-  const there = coming > 0 && -ahead < (o.leave === 'stars' ? 40 : o.leave === 'sink' ? 17 : REACH);
-
-  const { sign } = o, up = smooth(clamp(coming * 1.5)), off = smooth(clamp(going * 1.6));
-  sign.g.visible = there && off < 1;
-  sign.live = up > 0.7 && off < 0.3;
-  if (sign.g.visible) {
-    sign.hover += ((sign === over ? 1 : 0) - sign.hover) * ease(0.14);
-    sign.g.scale.setScalar(sign.size * (1 + sign.hover * 0.05));
-    sign.g.position.set(midX, lerp(-sign.size, sign.y, up) + Math.sin(t * 0.6 + sign.i) * 0.03 + off * 0.8, wall + 0.1 + Math.min(0, ahead) * 0.7);
-    sign.g.rotation.y = (1 - up) * -0.5 + Math.sin(t * 0.5 + sign.i) * 0.04;
-    if (sign.label) sign.label.material.opacity = 1 - off;
-  }
+  const there = coming > 0 && -ahead < gone;
 
   const under = o.top + 1;                             // far enough down to hide the lot
   for (const p of o.panes) {
@@ -776,21 +735,25 @@ function movePlace(o, t, ease) {
     } else if (o.leave === 'part' && going > 0) {      // opens like curtains, and lets you through
       const side = Math.sign(p.home.x || 1);
       pos.x += side * out * (tall ? 4.6 : 6.5); ry -= side * out * 1.1; pos.y += out * 0.4;
-    } else if (o.leave === 'stars' && ahead < 0) {     // goes up to be a star
-      const k = consPts[p.star], e = smooth(clamp((written - (k.x + 7) / 14 * 0.3) / 0.45));
+    } else if (o.leave === 'flock' && going > 0) {     // takes off, and makes for the far sky with the birds
+      const e = smooth(clamp(going * 1.6 - p.turnIn * 0.6)), beat = Math.sin(t * 7 + p.ph * 3) * Math.min(1, e * 5);
       pos.z += ahead * 0.85;                           // keeps ahead of you until its turn
-      pos.y += smooth(clamp(-ahead / 14)) * 0.6;
-      at.copy(k); cons.localToWorld(at);
+      pos.lerp(at.set(midX + 34 + p.home.x * 2.2, 30 + rand(p.i + 80) * 16, zNow - 110 - rand(p.i + 90) * 30), e * e);
+      pos.x -= Math.sin(e * Math.PI) * 3; pos.y += beat * 0.12;
+      rx -= Math.min(1, e * 2.5) * 0.95; ry -= e * 0.9; rz += beat * 0.38 - e * 0.3;
+      size *= 1 - smooth(clamp((e - 0.8) / 0.2)); shown = 1 - smooth(clamp(e * 6));
+    } else if (o.leave === 'stars' && ahead < 0) {     // goes up to be a star
+      const e = flight(p);
+      pos.z += ahead * 0.85;
+      cons.localToWorld(at.copy(consPts[p.star]));
       pos.lerp(at, e * e);
-      rx -= e * 0.4; ry += Math.sin(e * Math.PI) * 1.4; size *= lerp(1, 1.1, e) * (1 - smooth(clamp((e - 0.86) / 0.14)));
-      shown = 1 - smooth(clamp(e * 4));
-      p.g.visible = size > 0.001;
+      rx -= e * 0.4; ry += Math.sin(e * Math.PI) * 1.4; size *= 1 - smooth(clamp((e - 0.86) / 0.14)); shown = 1 - smooth(clamp(e * 4));
     }
     if (out < 0.4) p.sunk = false;
     p.g.rotation.set(rx, ry, rz);
     p.g.scale.setScalar(Math.max(size, 0.001));
     if (p.img?.isTexture) p.face.color.setScalar(clamp((t - p.shown) / 0.9) * p.shade * (0.94 + p.hover * 0.2 + (on ? U.uLevel.value * 0.12 : 0)));
-    if (p.label) p.label.material.opacity = smooth(clamp(inn * 3 - 2)) * shown * (1 - clamp(going * 2.5 - 0.4)) * lerp(1, p.shade, 0.7);
+    if (p.label) p.label.material.opacity = smooth(clamp(inn * 3 - 2)) * shown * (1 - clamp(going * 2.5 - 0.4));
   }
 }
 
@@ -813,31 +776,43 @@ function moveBars(ease) {
   bars.material.opacity = barsOn;
 }
 
-// soundcloud's covers go up and become the stars that write the name; then the
-// stars come down, and the photos stand up out of the water where they land
+// ── the end: everything you've passed comes back up out of the dark water, and
+// goes to be the stars that write the name ──
 let written = 0;
+const flight = p => smooth(clamp((written - (consPts[p.star].x + 7) / 14 * 0.3 - p.late) / 0.45));
 function pairStars() {
-  const across = consPts.map((_, i) => i).sort((a, b) => consPts[a].x - consPts[b].x), covers = [...soundcloud.panes].sort((a, b) => a.home.x - b.home.x);
-  covers.forEach((p, i) => { p.star = across[Math.round(i * (across.length - 1) / Math.max(1, covers.length - 1))]; });
+  // the videos leave from where they stand, so each takes a star on its own side
+  const across = consPts.map((_, i) => i).sort((a, b) => consPts[a].x - consPts[b].x), last = across.length - 1;
+  youtube.panes.forEach((p, i, all) => { p.star = across[Math.round((i + 0.5) / all.length * last)]; p.late = 0; });
+  const rest = panes.filter(p => p.kind !== 'video');
+  rest.forEach((p, i) => { p.star = across[Math.round(i * 7 % rest.length / (rest.length - 1) * last)]; p.late = rand(i + 30) * 0.05; });
+}
+function gather(t) {
+  for (const p of panes) {
+    if (p.kind === 'video') continue;
+    wantImage(p);
+    const e = flight(p);
+    p.live = false;
+    p.g.visible = e > 0 && e < 1;
+    if (!p.g.visible) { p.wet = true; continue; }
+    const star = consPts[p.star], r = rand(p.seed + 20), size = Math.min(p.size, 1.7 / p.h) * (1 - smooth(clamp((e - 0.86) / 0.14)));
+    const pos = p.g.position.set(cam.position.x + star.x * (tall ? 0.45 : 1) + (r - 0.5) * 2, -1.3, zNow - 15 - r * 12);
+    if (p.wet && e > 0.16) { p.wet = false; ripple(pos.x, pos.z, 1.2); }
+    cons.localToWorld(at.copy(star));
+    pos.lerp(at, e * e);
+    p.g.rotation.set(-0.9 * (1 - e), Math.sin(e * Math.PI + p.ph) * 0.9, Math.sin(t * 0.5 + p.ph) * 0.15);
+    p.g.scale.setScalar(Math.max(size, 0.001));
+    if (p.img?.isTexture) p.face.color.setScalar(clamp((t - p.shown) / 0.9) * 0.9);
+    if (p.label) p.label.material.opacity = 0;
+  }
 }
 function writeStars() {
-  written = clamp((SC - zNow) / 41);
-  const fall = clamp((SKYZ - 1 - zNow) / 23), left = 1 - smooth(clamp(fall * 5));
-  cons.visible = written > 0 && fall < 1;
+  written = clamp((YT - zNow) / (YT - END - 3));
+  cons.visible = written > 0;
   if (!cons.visible) return;
-  const here = pathX(zNow), far = zNow - SKYZ + 92;      // straight ahead, whichever way the water winds
-  cons.position.set(here + (pathX(zNow - 9) - here) / 9 * far, tall ? 34 : 36, SKYZ - 92); cons.lookAt(cam.position); cons.updateMatrixWorld();
-  consDots.material.uniforms.uK.value = fall > 0 ? 9 : written;
-  const dots = consDots.geometry.attributes.position;
-  consPts.forEach((p, i) => {
-    at.copy(p);
-    const f = clamp(fall * 1.7 - rand(i + 60) * 0.7);
-    if (f > 0) at.lerp(cons.worldToLocal(size.set(pathX(IG) + p.x * (tall ? 0.45 : 0.95), -1.5, IG - REACH)), f * f);
-    dots.setXYZ(i, at.x, at.y, at.z);
-  });
-  dots.needsUpdate = true;
-  consLine.visible = left > 0;
-  consLine.material.opacity = 0.45 * left;
+  const x = pathX(zNow), far = zNow - END + 92;        // straight ahead, whichever way the water winds
+  cons.position.set(x + (pathX(zNow - 9) - x) / 9 * far, tall ? 34 : 36, END - 92); cons.lookAt(cam.position); cons.updateMatrixWorld();
+  consDots.material.uniforms.uK.value = written;
   const ends = consGeo.attributes.position; let k = 0;
   for (const [m, n] of consLines) {
     const a = consPts[m], b = consPts[n], drawn = smooth(clamp((written - 0.6 - (a.x + 7) / 14 * 0.2) / 0.2));
@@ -858,20 +833,14 @@ function trail(t) {
   if (aiming && !now && t - lastDrop > 0.16 && Math.hypot(mx - sx, my - sy) > 0.02 && onWater(24)) { lastDrop = t; ripple(hitP.x, hitP.z, 0.45); }
 }
 
-// the page keeps up with the world: which button stands up, how dark the type
-// is, and where the guestbook fades out above the controls
+// the page keeps up with the world: which button is in colour, when the way on
+// is no longer needed, and whether it's day
 function dressPage() {
   const now = places.find(o => zNow < o.stand + 16 && zNow > o.stand - 7)?.on ?? null;
   if (now !== here) { here = now; buttons.forEach(a => a.classList.toggle('here', a.dataset.name === now)); }
-
   onward.classList.toggle('gone', scrollY > innerHeight * 0.08);
-
-  const light = +smooth(clamp((END + 22 - zNow) / 14)).toFixed(2);
-  if (light !== day) { day = light; root.style.setProperty('--day', day); root.classList.toggle('day', day > 0.5); Player.draw(); }
-
-  if (zNow > END + 30) return;
-  const c = Math.round(scrollY + (Player.current < 0 ? linksTop : hudTop) - 8 - bookTop);
-  if (c !== cut) book.style.setProperty('--cut', (cut = c) + 'px');
+  const day = zNow > SC - 24;
+  if (day !== light) { light = day; root.classList.toggle('day', day); Player.draw(); }
 }
 
 // everything is ready to draw before the first frame, so nothing stutters into
@@ -883,7 +852,4 @@ Promise.all([titled, effects]).then(() => {
   requestAnimationFrame(ms => { last = ms; frame(ms); });
 });
 
-window.World = {
-  // for a message sent: rings running out over the water
-  celebrate() { for (let i = 0; i < 4; i++) setTimeout(() => ripple((Math.random() - 0.5) * 5, zNow - 6 - i * 3, 1.8), i * 220); },
-};
+window.World = true;                                   // page.js looks for this

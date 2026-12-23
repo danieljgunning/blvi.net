@@ -110,7 +110,6 @@
     hud.classList.add('out');
     document.documentElement.classList.add('has-hud');
     draw();
-    dispatchEvent(new Event('player:track'));
     if (s.slug) playSc(i); else playSp(i);
   }
   const step = d => load((cur + d + SONGS.length) % SONGS.length);
