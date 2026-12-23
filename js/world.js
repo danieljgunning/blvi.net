@@ -34,16 +34,22 @@ const HOURS = [
 // the sun, over the same day: [distance, how far to the right, how high]
 const SUN = [[0, -0.16, 0.06], [SP, -0.5, 0.46], [SC, -0.12, 1.4], [SC - 30, 0.1, 0.6], [IG, 0.05, 0.085], [IG - 26, 0.08, -0.08]];
 
-const NOISE = /* glsl */`
-  float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-  float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*f*(f*(f*6.-15.)+10.);
-    return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
+// clouds, hills and waves are all made of the same smooth noise. it's worked out
+// once, into a tile with its slopes alongside, since reading it back costs a
+// phone far less than working it out for every pixel of every frame
+const noise = read => /* glsl */`
+  uniform sampler2D tNoise;
+  float noise(vec2 p){ return ${read}.r; }
   float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 5; i++) { s += a * noise(p); p = mat2(1.6,1.2,-1.2,1.6) * p + 3.1; a *= .5; } return s; }`;
-// the sky is painted once into a wide, soft strip (more rows near the horizon)
-// and everything that needs sky reads it from there
+const NOISE = noise('texture2D(tNoise, p / 32.)'), NOISE_SHARP = noise('textureLod(tNoise, p / 32., 0.)');
+// the sky is painted into a wide, soft strip (more rows near the horizon) and
+// everything that needs sky reads it from there, easing from one painting to the next
 const SKYREAD = /* glsl */`
-  uniform sampler2D tSky;
-  vec4 skyAt(vec3 d){ float el = asin(clamp(d.y, 0., 1.)); return texture2D(tSky, vec2(atan(d.x, -d.z) / 6.2831853 + .5, sqrt(el / 1.5707963))); }`;
+  uniform sampler2D tSky, tSkyNext; uniform float uTurn;
+  vec4 skyAt(vec3 d){
+    vec2 at = vec2(atan(d.x, -d.z) / 6.2831853 + .5, sqrt(asin(clamp(d.y, 0., 1.)) / 1.5707963));
+    return mix(texture2D(tSky, at), texture2D(tSkyNext, at), uTurn);
+  }`;
 
 const canvas = document.getElementById('world');
 // refuses to start where there's no graphics chip to do the work: page.js then
@@ -51,7 +57,8 @@ const canvas = document.getElementById('world');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: TOUCH, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true });
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x000000, 0.021);
-const cam = new THREE.PerspectiveCamera(42, 1, 0.1, 900);
+scene.matrixWorldAutoUpdate = false;                   // once a frame is enough: see frame()
+const cam = new THREE.PerspectiveCamera(42, 1, 0.1, 900); cam.layers.enable(1);
 
 // ── sky strip ──
 const U = {                                            // shared by every shader
@@ -62,13 +69,33 @@ const U = {                                            // shared by every shader
   uMoon: { value: new THREE.Vector3(0.3, 0.42, -1).normalize() }, uMoonAmt: { value: 0 },
   uGone: { value: 0 }, uRush: { value: 0 },              // how far you've come, and how fast you're going
 };
-const skyRT = new THREE.WebGLRenderTarget(TOUCH ? 1024 : 2048, TOUCH ? 320 : 560, {
-  type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.RepeatWrapping,
+const flat = new THREE.PlaneGeometry(2, 2), flatCam = new THREE.Camera(), FLAT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
+const noiseRT = new THREE.WebGLRenderTarget(512, 512, {
+  type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
 });
-U.tSky = { value: skyRT.texture };
-const skyPaint = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-  uniforms: U, depthTest: false, depthWrite: false,
-  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
+const bakeNoise = (() => {
+  const bake = new THREE.Mesh(flat, new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: FLAT, fragmentShader: /* glsl */`
+    varying vec2 vUv;
+    float hash(vec2 p){ p = mod(p, 32.); p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    void main(){
+      vec2 p = vUv * 32., i = floor(p), f = fract(p), u = f*f*f*(f*(f*6.-15.)+10.), du = 30.*f*f*(f*(f-2.)+1.);
+      float a = hash(i), b = hash(i + vec2(1, 0)), c = hash(i + vec2(0, 1)), d = hash(i + vec2(1, 1));
+      gl_FragColor = vec4(mix(mix(a, b, u.x), mix(c, d, u.x), u.y), du * vec2(mix(b - a, d - c, u.y), mix(c - a, d - b, u.x)), 1.);      // height, and slope each way
+    }` }));
+  bake.frustumCulled = false;
+  const alone = new THREE.Scene().add(bake);
+  return () => { renderer.setRenderTarget(noiseRT); renderer.render(alone, flatCam); renderer.setRenderTarget(null); };
+})();
+bakeNoise();
+U.tNoise = { value: noiseRT.texture };
+const strip = () => new THREE.WebGLRenderTarget(TOUCH ? 1024 : 2048, TOUCH ? 320 : 560, { type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.RepeatWrapping });
+let skies = [strip(), strip(), strip()];               // the one on show, the one it's turning into, and the one being painted
+U.tSky = { value: null }; U.tSkyNext = { value: null }; U.uTurn = { value: 0 };
+// each painting is of a single moment, so it has the hour to itself
+const PAINT = ['uTime', 'uLevel', 'uSunAmt', 'uMoonAmt', 'uGone', 'uH', 'uL', 'uM', 'uZ', 'uCL', 'uCS', 'uSun', 'uMoon'];
+const P = { tNoise: U.tNoise, ...Object.fromEntries(PAINT.map(k => [k, { value: U[k].value.clone?.() ?? U[k].value }])) };
+const skyPaint = new THREE.Mesh(flat, new THREE.ShaderMaterial({
+  uniforms: P, depthTest: false, depthWrite: false, vertexShader: FLAT,
   fragmentShader: /* glsl */`
     varying vec2 vUv; ${NOISE}
     uniform float uTime, uLevel, uSunAmt, uMoonAmt, uGone; uniform vec3 uH, uL, uM, uZ, uCL, uCS, uSun, uMoon;
@@ -104,15 +131,42 @@ const skyPaint = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderM
     }`,
 }));
 const skyScene = new THREE.Scene(); skyScene.add(skyPaint);
-const skyCam = new THREE.Camera();
 skyPaint.frustumCulled = false;
+
+// a slice of the next painting every frame, never all of it at once, so no frame
+// is slower than the rest. only the half of the sky you could ever see is done
+const SLICES = TOUCH ? 6 : 3, LEFT = 0.24, SEEN = 0.52;
+const suns = skies.map(() => ({ uSun: new THREE.Vector3(), uMoon: new THREE.Vector3() }));
+let slice = -1;
+function paint(n, of) {
+  const rt = skies[2], x = k => Math.round(rt.width * (LEFT + SEEN * k / of));
+  if (n === 0) {
+    for (const k of PAINT) { const { value } = U[k]; if (value.copy) P[k].value.copy(value); else P[k].value = value; }
+    suns[2].uSun.copy(U.uSun.value); suns[2].uMoon.copy(U.uMoon.value);
+  }
+  rt.scissorTest = true; rt.scissor.set(x(n), 0, x(n + 1) - x(n), rt.height);
+  renderer.setRenderTarget(rt); renderer.render(skyScene, flatCam); renderer.setRenderTarget(null);
+  if (n === of - 1) for (const list of [skies, suns]) list.push(list.shift());
+}
+function turnSky(resting) {
+  if (slice < 0) { paint(0, 1); paint(0, 1); slice = 0; }
+  const n = Math.floor(slice);
+  if (!resting) paint(n, SLICES);
+  slice += resting === null ? 1 : 0.5;
+  if (slice >= SLICES) slice = 0;
+  U.uTurn.value = slice / SLICES;
+  U.tSky.value = skies[0].texture; U.tSkyNext.value = skies[1].texture;
+  for (const k of ['uSun', 'uMoon']) U[k].value.lerpVectors(suns[0][k], suns[1][k], U.uTurn.value).normalize();      // they keep to the sky they're painted in
+}
+// a phone may take the graphics chip back while you're away: start the sky over
+canvas.addEventListener('webglcontextrestored', () => { bakeNoise(); slice = -1; });
 
 // ── the dome: that strip, plus everything that has to stay sharp ──
 const dome = new THREE.Mesh(new THREE.SphereGeometry(700, 48, 32), new THREE.ShaderMaterial({
-  uniforms: U, defines: { STREAK: TOUCH ? 3 : 7 }, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
-  vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  uniforms: U, defines: { STREAK: TOUCH ? 3 : 7 }, side: THREE.BackSide, depthWrite: false, fog: false,
+  vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; gl_Position.z = gl_Position.w * .999999; }`,      // behind everything
   fragmentShader: /* glsl */`
-    varying vec3 vW; ${NOISE} ${SKYREAD}
+    varying vec3 vW; ${NOISE_SHARP} ${SKYREAD}
     uniform float uTime, uStars, uSunAmt, uMoonAmt, uGone, uRush; uniform vec3 uH, uM, uCS, uSun, uMoon;
     float h3(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
     float stars(vec3 d, float n, float keep){
@@ -140,7 +194,7 @@ const dome = new THREE.Mesh(new THREE.SphereGeometry(700, 48, 32), new THREE.Sha
         }
         c += uStars * clear * up * lit;
       }
-      c += uStars * clear * up * band * vec3(.10, .12, .24) * fbm(d.xy * 5. + d.z * 3.) * .7;
+      if (uStars * up * band > .004) c += uStars * clear * up * band * vec3(.10, .12, .24) * fbm(d.xy * 5. + d.z * 3.) * .7;
       // sun
       float s = dot(d, uSun);
       c = mix(c, vec3(1.9, 1.35, .74), smoothstep(.99952, .99962, s) * uSunAmt * (1. - sky.a * .5));
@@ -153,67 +207,83 @@ const dome = new THREE.Mesh(new THREE.SphereGeometry(700, 48, 32), new THREE.Sha
         c = mix(c, vec3(.86, .9, .96) * seas * .9, smoothstep(1., .955, r) * uMoonAmt * (1. - sky.a * .55));
       }
       // two lines of far hills
-      float az = atan(d.x, -d.z);
-      float far = .016 + .03 * noise(vec2(az * 5. + 3., 1.)) + .006 * noise(vec2(az * 26., 4.));
-      float near = .004 + .026 * noise(vec2(az * 3.2 + 40., 7.)) * smoothstep(.1, .55, abs(az)) + .004 * noise(vec2(az * 60., 9.));
       float aa = fwidth(d.y) + .0004;
-      vec3 haze = skyAt(vec3(d.x, .004, d.z)).rgb;
-      float mist = exp(-max(d.y, 0.) * 70.);
-      c = mix(c, mix(haze, uCS * .8, .55 - mist * .3), smoothstep(aa, -aa, d.y - far));
-      c = mix(c, mix(haze, uCS * .35, .88 - mist * .42), smoothstep(aa, -aa, d.y - near));
-      if (d.y < 0.) c = haze;
+      if (d.y < .07) {
+        float az = atan(d.x, -d.z);
+        float far = .016 + .03 * noise(vec2(az * 5. + 3., 1.)) + .006 * noise(vec2(az * 26., 4.));
+        float near = .004 + .026 * noise(vec2(az * 3.2 + 40., 7.)) * smoothstep(.1, .55, abs(az)) + .004 * noise(vec2(az * 60., 9.));
+        vec3 haze = skyAt(vec3(d.x, .004, d.z)).rgb;
+        float mist = exp(-max(d.y, 0.) * 70.);
+        c = mix(c, mix(haze, uCS * .8, .55 - mist * .3), smoothstep(aa, -aa, d.y - far));
+        c = mix(c, mix(haze, uCS * .35, .88 - mist * .42), smoothstep(aa, -aa, d.y - near));
+        if (d.y < 0.) c = haze;
+      }
       c += (h3(vec3(gl_FragCoord.xy, 1.)) - .5) / 200.;          // stops the gradients banding
       gl_FragColor = vec4(c, 1.);
       #include <colorspace_fragment>
     }`,
 }));
-dome.renderOrder = -10; dome.frustumCulled = false; scene.add(dome);
+dome.renderOrder = 2; dome.frustumCulled = false; scene.add(dome);      // last, and only where nothing stands in front
 
 // ── water ──
-const RINGS = 14, rings = Array.from({ length: RINGS }, () => new THREE.Vector4(0, 0, -99, 0));
+const RINGS = TOUCH ? 9 : 14, rings = Array.from({ length: RINGS }, () => new THREE.Vector4(0, 0, -99, 0));
 let ringN = 0;
 function ripple(x, z, amp = 1) { rings[ringN++ % RINGS].set(x, z, U.uTime.value, amp); }
 const water = new Reflector(new THREE.PlaneGeometry(900, 900), {
   textureWidth: 512, textureHeight: 512, clipBias: 0.001, multisample: TOUCH ? 0 : 4,
   shader: {
     name: 'water',
-    uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, uRings: { value: rings }, uCalm: { value: REDUCED ? 0.4 : 1 } },
+    uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, uRings: { value: rings }, uCalm: { value: REDUCED ? 0.4 : 1 }, uShore: { value: 1 } },
     vertexShader: `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW;
       void main(){ vUv = textureMatrix * vec4(position, 1.); vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: /* glsl */`
-      varying vec4 vUv; varying vec3 vW; ${NOISE} ${SKYREAD}
-      uniform sampler2D tDiffuse; uniform float uTime, uCalm, uLevel; uniform vec4 uRings[${RINGS}]; uniform vec3 uM, uZ;
-      float swell(vec2 p){ return noise(p * vec2(.55, 1.1) + uTime * vec2(.22, .3)) * .6 + noise(p * vec2(1.7, 3.1) - uTime * vec2(.35, .2)) * .27 + noise(p * vec2(4.6, 7.9) + uTime * vec2(.2, -.6)) * .1; }
+      varying vec4 vUv; varying vec3 vW; ${SKYREAD}
+      uniform sampler2D tDiffuse, tNoise; uniform float uTime, uCalm, uLevel, uShore; uniform vec4 uRings[${RINGS}]; uniform vec3 uM, uZ;
+      // the slope of one size of wave, which flattens as it gets too far off to make out
+      vec2 wave(vec2 p, vec2 size, vec2 drift, float e){ return texture2D(tNoise, (p * size + uTime * drift) / 32., -2.).gb * size / (1. + 1.2 * size * size * e * e); }
       void main(){
         vec3 v = cameraPosition - vW; float dist = length(v); v /= dist;
         vec2 p = vW.xz; float e = .05 + dist * .004;
-        float h = swell(p);
-        vec2 g = vec2(swell(p + vec2(e, 0.)) - h, swell(p + vec2(0., e)) - h) / e * .1 * uCalm;
+        vec2 g = (wave(p, vec2(.55, 1.1), vec2(.22, .3), e) * .6 + wave(p, vec2(1.7, 3.1), vec2(-.35, -.2), e) * .27 + wave(p, vec2(4.6, 7.9), vec2(.2, -.6), e) * .1) * .1 * uCalm;
         float crest = 0.;
         for (int i = 0; i < ${RINGS}; i++) {
           vec4 r = uRings[i]; float age = uTime - r.z;
           if (age > 7. || r.w <= 0.) continue;
           vec2 o = p - r.xy; float l = length(o) + 1e-3, x = l - age * 1.55;
+          if (abs(x) > 1.6) continue;
           float a = r.w * exp(-x * x * 2.6) * exp(-age * .55) / (1. + l * .16);
           float k = sin(x * 9.) * a; g += o / l * k * .3; crest += max(k, 0.);
         }
         float flat_ = 1. / (1. + dist * .035);
         vec2 uv = vUv.xy / vUv.w + vec2(g.x * .5, g.y * 1.5) * flat_ * .55;
+        uv.y = min(uv.y, uShore);
         vec3 refl = texture2D(tDiffuse, uv).rgb;
         float f = .02 + .98 * pow(1. - max(dot(v, normalize(vec3(-g.x, 1., -g.y))), 0.), 4.);
         vec3 deep = mix(uZ, uM, .22) * .55;
         vec3 c = mix(deep, refl * .94, clamp(.38 + f * .72, 0., 1.));
         c += refl * crest * .5;
-        vec3 haze = skyAt(vec3(-v.x, .004, -v.z)).rgb;
-        c = mix(c, haze, smoothstep(45., 260., dist) * .9);
+        if (dist > 45.) c = mix(c, skyAt(vec3(-v.x, .004, -v.z)).rgb, smoothstep(45., 260., dist) * .9);
         gl_FragColor = vec4(c, 1.);
         #include <colorspace_fragment>
       }`,
   },
 });
-Object.assign(water.material.uniforms, { uTime: U.uTime, uLevel: U.uLevel, tSky: U.tSky, uM: U.uM, uZ: U.uZ });
+Object.assign(water.material.uniforms, { uTime: U.uTime, uLevel: U.uLevel, tNoise: U.tNoise, tSky: U.tSky, tSkyNext: U.tSkyNext, uTurn: U.uTurn, uM: U.uM, uZ: U.uZ });
 water.material.uniforms.uRings.value = rings;
-water.rotation.x = -Math.PI / 2; scene.add(water);
+water.rotation.x = -Math.PI / 2; water.renderOrder = 1; scene.add(water);
+// the reflection is drawn before the picture is begun: a phone that's called away
+// halfway has to put everything down and pick it up again. it only covers the
+// part of the window with water in it
+const mirror = water.onBeforeRender, shore = new THREE.Vector3();
+water.onBeforeRender = () => {};
+function reflect() {
+  const rt = water.getRenderTarget();
+  cam.getWorldDirection(shore); shore.y = 0; shore.normalize().multiplyScalar(800).add(cam.position); shore.y = 0; shore.project(cam);
+  const up = clamp(shore.y / 2 + 0.5 + 0.02);
+  rt.scissorTest = true; rt.scissor.set(0, 0, rt.width, Math.ceil(rt.height * up));
+  water.material.uniforms.uShore.value = up - 1.5 / rt.height;
+  mirror.call(water, renderer, scene, cam);
+}
 
 // ── the name ──
 const name = new THREE.Group(); scene.add(name);
@@ -294,7 +364,7 @@ function label(lines, day) {
   x.shadowColor = day ? 'rgba(235, 244, 255, .6)' : 'rgba(12, 8, 36, .85)'; x.shadowBlur = 18; write();      // a glow, to lift it off the sky
   x.shadowBlur = 0; x.shadowColor = 'transparent'; write();                                                 // and the letters, clean over it
   const m = new THREE.Mesh(new THREE.PlaneGeometry(c.width / 132, c.height / 132), new THREE.MeshBasicMaterial({ map: sharp(c), transparent: true, depthWrite: false }));
-  m.renderOrder = 3;
+  m.renderOrder = 3; if (TOUCH) m.layers.set(1);         // not worth reflecting on a phone
   return m;
 }
 function pane(o) {
@@ -306,10 +376,11 @@ function pane(o) {
   box.userData.pane = p; hits.push(box); panes.push(p);
   return p;
 }
-// pictures are fetched a few at a time and decoded off to the side, so they never
-// hold up a frame. a bitmap's first row is its top, so the texture is turned
-// over to match
-const queue = [];
+// pictures are fetched a few at a time, decoded off to the side and handed over
+// one to a frame, so they never hold one up. a bitmap's first row is its top, so
+// the texture is turned over to match
+const queue = [], LARGEST = TOUCH ? 640 : 2048;
+let turn = Promise.resolve();
 let fetching = 0;
 function wantImage(p) {
   if (p.img) return;
@@ -322,7 +393,11 @@ async function getImage(p) {
   try {
     const r = await fetch(p.src);
     if (!r.ok) throw new Error(`${r.status} ${p.src}`);
-    const bitmap = await createImageBitmap(await r.blob()), t = sharp(new THREE.Texture(bitmap));
+    let bitmap = await createImageBitmap(await r.blob());
+    const k = LARGEST / Math.max(bitmap.width, bitmap.height);
+    if (k < 1) bitmap = await createImageBitmap(bitmap, { resizeWidth: Math.round(bitmap.width * k), resizeHeight: Math.round(bitmap.height * k), resizeQuality: 'high' });
+    await (turn = turn.then(() => new Promise(requestAnimationFrame)));
+    const t = sharp(new THREE.Texture(bitmap));
     t.flipY = false; t.generateMipmaps = true; t.needsUpdate = true;
     const ratio = bitmap.width / bitmap.height / (p.w / p.h), trim = p.crop ? 0.976 : 1;             // cover
     const w = Math.min(1, 1 / ratio) * trim, h = Math.min(1, ratio);
@@ -523,7 +598,7 @@ function layout() {
   if (drawn !== (drawn = [W, H, dpr, !!composer].join())) {
     renderer.setPixelRatio(dpr); renderer.setSize(W, H, false);
     if (composer) { composer.setPixelRatio(dpr); composer.setSize(W, H); bloom.enabled = detail < DETAIL.length - 1; }
-    water.getRenderTarget().setSize(Math.round(W * dpr * 0.6), Math.round(H * dpr * 0.6));
+    const k = TOUCH ? 0.5 : 0.6; water.getRenderTarget().setSize(Math.round(W * dpr * k), Math.round(H * dpr * k));
   }
   motes.material.uniforms.uPx.value = consDots.material.uniforms.uPx.value = H * dpr / Math.tan(cam.fov * Math.PI / 360);
   cons.scale.setScalar(tall ? 2.35 : 4.6);
@@ -546,27 +621,46 @@ function along(y) {
   const t = clamp((y - a) / (b - a || 1));
   return lerp(za, zb, za - zb > 2 ? smooth(t) : t);
 }
-addEventListener('resize', layout); layout();
+layout();
+// a phone's address bar coming and going only moves the end of the page
+addEventListener('resize', () => {
+  if (canvas.clientWidth === W && canvas.clientHeight === H) stops.at(-1)[0] = root.scrollHeight - innerHeight;
+  else layout();
+});
 const mark = () => { screens = scrollY / H; };           // where you are, for when the window changes size
 addEventListener('scroll', mark, { passive: true }); mark();
+addEventListener('load', mark);                           // a tab opened in the background hears of no scrolling until it's looked at
 new ResizeObserver(layout).observe($('page'));
 
 // if the machine can't keep up, draw fewer pixels rather than fewer frames. where
 // that doesn't help (a phone saving its battery holds every page to 30 a
-// second), put them back and leave it alone
-const pace = { sum: 0, n: -60, before: 0, from: 0, settled: false };      // the first frames are busy setting up
-function keepUp(seconds) {
-  if (pace.settled || ++pace.n < 1) return;
-  pace.sum += Math.min(seconds, 0.25);
-  if (pace.n < 50) return;
-  const avg = pace.sum / pace.n;
-  pace.sum = pace.n = 0;
-  if (avg < 0.02) { pace.before = 0; return; }
+// second), put them back and leave it alone. on a phone, keeping up means the
+// screen's own pace while you're moving, up to 120 a second
+let beat = 1 / 60;                                     // the shortest the screen goes between frames, as far as we've seen
+const pace = { laps: [], wait: 60, moving: false, before: 0, from: 0, settled: false };      // the first frames are busy setting up
+function keepUp(seconds, moving) {
+  if (pace.settled || --pace.wait > 0) return;
+  if (moving !== pace.moving) { pace.moving = moving; pace.laps.length = 0; }
+  if (pace.laps.push(Math.min(seconds, 0.25)) < 50) return;
+  const avg = pace.laps.reduce((a, b) => a + b) / 50, quick = pace.laps.sort((a, b) => a - b)[8];
+  pace.laps.length = 0;
+  if (TOUCH) beat = clamp(quick, 1 / 120, beat);
+  if (avg < (moving ? beat : 1 / 60) * 1.2) { if (moving || !TOUCH) pace.before = 0; return; }
   if (!pace.before || avg < pace.before * 0.93) { pace.before = avg; pace.from = detail; }      // the last step was worth it
   else if (detail - pace.from > 1) { detail = pace.from; pace.settled = true; layout(); return; }
-  if (detail < DETAIL.length - 1) { detail++; layout(); }
+  if (detail < DETAIL.length - 1) { detail++; pace.wait = 10; layout(); }
 }
-document.addEventListener('visibilitychange', () => { pace.sum = 0; pace.n = -10; });
+// how fast the screen goes with nothing to draw
+const timed = !TOUCH ? null : new Promise(done => {
+  const laps = []; let was = 0;
+  requestAnimationFrame(function lap(ms) {
+    if (was) laps.push((ms - was) / 1000);
+    was = ms;
+    if (laps.length < 12) return requestAnimationFrame(lap);
+    beat = clamp(laps.sort((a, b) => a - b)[4], 1 / 120, 1 / 60); done();
+  });
+});
+document.addEventListener('visibilitychange', () => { pace.laps.length = 0; pace.wait = 10; });
 
 // ── pointer ──
 const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(), hitP = new THREE.Vector3(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -615,7 +709,7 @@ function hour(z) {
 }
 
 // ── frame ──
-let zNow = along(scrollY), last = 0, skyAge = 9, frames = 0, heard = 0, lastBeat = 0, here = null, light = null, rush = 0;
+let zNow = along(scrollY), last = 0, frames = 0, heard = 0, lastBeat = 0, here = null, light = null, rush = 0;
 const warm = new THREE.Color('#ffd18c'), buttons = [...links.children];
 const look = new THREE.Vector3(), at = new THREE.Vector3(), size = new THREE.Vector3(), still = new THREE.Quaternion(), mtx = new THREE.Matrix4(), col = new THREE.Color();
 
@@ -649,11 +743,16 @@ function frame(ms) {
   dressPage();
 
   renderer.setClearColor(col.copy(U.uH.value).multiplyScalar(0.9), 1);
-  skyAge += f;
-  if (skyAge >= (TOUCH ? 3 : 2) || rush > 0.06 && !TOUCH) { skyAge = 0; renderer.setRenderTarget(skyRT); renderer.render(skyScene, skyCam); renderer.setRenderTarget(null); }
+  // past 90 frames a second a phone takes turns: the reflection one frame, some sky the next
+  const turns = TOUCH && beat < 0.0115, first = frames === 1;
+  turnSky(turns && !first ? frames % 2 === 0 : null);
+  if (!turns || first || frames % 2 === 0) {
+    water.position.set(Math.round(cam.position.x), 0, zNow - 200);
+    scene.updateMatrixWorld(); reflect();
+  } else scene.updateMatrixWorld();
   if (composer) composer.render(dt); else renderer.render(scene, cam);
   if (frames === 2) root.classList.add('ready');
-  keepUp(seconds);
+  keepUp(seconds, Math.abs(zNow - was) > 0.01);
 }
 
 // the song: loudness now, and the jumps in it
@@ -685,7 +784,6 @@ function walk(t, ease) {
     zNow - 9);
   cam.lookAt(look); cam.updateMatrixWorld();
   dome.position.set(cam.position.x, 0, zNow);
-  water.position.set(Math.round(cam.position.x), 0, zNow - 200);
 }
 
 // the name rises out of the water, and lifts away as you pass under
@@ -845,7 +943,7 @@ function dressPage() {
 
 // everything is ready to draw before the first frame, so nothing stutters into
 // view later
-Promise.all([titled, effects]).then(() => {
+Promise.all([titled, effects, timed]).then(() => {
   layout();
   for (const target of composer ? [composer.renderTarget1] : [null, water.getRenderTarget()]) { renderer.setRenderTarget(target); renderer.compile(scene, cam); }
   renderer.setRenderTarget(null);
