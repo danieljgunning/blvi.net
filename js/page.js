@@ -38,10 +38,11 @@
   theatre.addEventListener('close', () => screen.replaceChildren());
   addEventListener('watch', e => watch(e.detail));
 
-  // have the player warm before anyone reaches a song, but not before they move
-  for (const type of ['scroll', 'pointerdown', 'keydown']) addEventListener(type, Player.wake, { once: true, passive: true });
-
   // if the world couldn't be built (no webgl, an old browser, a blocked
   // library), show the same things as an ordinary page
-  addEventListener('load', () => { if (!window.World) document.documentElement.classList.add('flat'); });
+  addEventListener('load', () => {
+    if (window.World) return;
+    document.documentElement.classList.add('flat');
+    addEventListener('scroll', Player.wake, { once: true, passive: true });      // the player, before anyone reaches a song
+  });
 })();

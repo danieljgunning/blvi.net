@@ -23,12 +23,12 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .sr:focus-within :is(a, button) { display: block; padding: .2rem 0; }
 
 /* the world, and how long each part of it lasts */
-#world { position: fixed; inset: 0; width: 100%; height: 100vh; height: 100lvh; opacity: 0; transition: opacity 1.8s; touch-action: manipulation; }
+#world { position: fixed; inset: 0; width: 100%; height: 100vh; height: 100lvh; opacity: 0; transition: opacity 1s; touch-action: manipulation; }
 .ready #world { opacity: 1; }
 #page { position: relative; pointer-events: none; }
 #page :is(a, button) { pointer-events: auto; }
-#top { position: relative; height: 170vh; }
-#spotify, #soundcloud, #instagram, #youtube { height: 300vh; }      /* a screen's worth of standing still, then the way to the next */
+#top { position: relative; height: 120vh; }
+#spotify, #soundcloud, #instagram, #youtube { height: 190vh; }      /* a little standing still, then the way to the next */
 #night { height: 150vh; }
 
 /* the name in type, if the chrome one can't be had */
@@ -37,7 +37,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 /* the platforms, always within reach: grey, until you're in their part of it */
 #links {
   position: fixed; z-index: 11; left: 0; right: 0; bottom: var(--foot); display: flex; justify-content: center; align-items: center; gap: .7rem;
-  pointer-events: none; opacity: 0; transition: opacity 1.4s 1.2s;
+  pointer-events: none; opacity: 0; transition: opacity 1s .6s;
 }
 .ready #links { opacity: 1; }
 #links a {
@@ -57,10 +57,11 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   position: fixed; z-index: 11; left: 50%; top: 73vh; top: 73lvh; translate: -50%; padding: .8rem 1.4rem;
   opacity: 0; visibility: hidden; transition: opacity .5s, visibility .5s;
 }
-.ready:not(.has-hud) #onward:not(.gone) { opacity: 1; visibility: visible; transition: opacity 1.6s 3.2s, visibility 0s 3.2s; }
+.ready:not(.has-hud) #onward:not(.gone) { opacity: 1; visibility: visible; transition: opacity 1.2s 2.4s, visibility 0s 2.4s; }
 @media (max-aspect-ratio: 17/20) { #onward { top: 62vh; top: 62lvh; } }      /* the name stands higher on a phone */
 @media (max-height: 500px) { #onward { top: 67vh; top: 67lvh; padding-block: .5rem; } #onward svg { width: 46px; } }      /* and there's little room when it's turned */
 #onward svg { display: block; width: 64px; fill: #fff; filter: drop-shadow(0 0 6px rgba(30, 14, 60, .8)); animation: sink 3.4s ease-in-out infinite; }
+#onward.gone svg { animation: none; }
 @keyframes sink { 0% { translate: 0 -7px; opacity: 0; } 40%, 60% { opacity: .95; } 100% { translate: 0 9px; opacity: 0; } }
 
 /* now playing */
